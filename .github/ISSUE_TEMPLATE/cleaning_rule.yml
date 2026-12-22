@@ -1,0 +1,59 @@
+name: Cleaning rule proposal
+description: Propose a new or updated rule for catalog/cleaning.json (evidence required)
+labels: [catalog, cleaning-rule]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Rules without verifiable **evidence** and **references** will not be accepted.
+        All rules must keep `defaultSelected: false`.
+  - type: input
+    id: rule_id
+    attributes:
+      label: Rule ID
+      placeholder: "clean.app.example"
+    validations:
+      required: true
+  - type: textarea
+    id: paths
+    attributes:
+      label: Path(s) and variables
+      description: Use catalog variables such as ${LOCALAPPDATA}, ${APPDATA}, ${WINDIR}.
+    validations:
+      required: true
+  - type: dropdown
+    id: risk
+    attributes:
+      label: Risk grade (by consequence)
+      options:
+        - low (purely disposable cache/temp/old logs; no state loss)
+        - medium (re-download, re-index, shader rebuild, or minor state loss)
+        - high (diagnostic artifacts, offline data, or hard-to-rebuild state)
+    validations:
+      required: true
+  - type: input
+    id: skip_if_running
+    attributes:
+      label: skipIfRunning executable(s)
+      description: Process image name(s) if the owning app is unambiguous (e.g., example.exe).
+  - type: textarea
+    id: min_age
+    attributes:
+      label: minAgeDays (and justification if 0)
+      description: Default is 1 for caches, 7 for logs/crash dumps. Any 0 must be justified here.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence (required)
+      description: What lives at this path, why deletion is safe, and what user data is NOT touched.
+    validations:
+      required: true
+  - type: textarea
+    id: references
+    attributes:
+      label: References (required)
+      description: Official docs, upstream source paths, or reproducible inspection notes.
+    validations:
+      required: true

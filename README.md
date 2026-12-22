@@ -1,0 +1,101 @@
+# OptiBox
+
+**OptiBox** — a transparent Windows maintenance, cleaning, and privacy utility where every change is previewed before it runs, logged with an honest receipt, and reversible where Windows allows.
+
+[English](README.md) · [Русский](README.ru.md)
+
+> **Project status:** `3.0.0-alpha18` (**alpha**). No public binary release has been published yet; the source repository is being prepared for public review and audit.
+
+---
+
+## Why OptiBox is different
+
+- **Plan before action:** file cleanup uses a two-phase `Analyze → Clean` flow with an explicit preview of what matches, why it matched, and what will be skipped.
+- **Honest receipts:** skipped, locked, refused, and failed items are reported as they are — never silently ignored or counted as cleaned.
+- **Conflict-aware revert:** configuration changes are recorded in a DPAPI + HMAC-protected journal with before/after snapshots. If Windows or another tool changed a value later, revert reports a `Conflict` instead of overwriting it.
+- **Nothing pre-selected:** catalog rules ship with `defaultSelected: false` — OptiBox does not decide what to delete or change on your behalf.
+- **Least privilege:** the UI always runs as `asInvoker`. Privileged actions go through an isolated elevated helper (`OptiBox.exe --agent`) behind a closed capability allowlist (`WcCapability`).
+- **Offline and private:** no telemetry, no accounts, no cloud sync.
+
+## Simple mode (3 steps)
+
+OptiBox opens in **Simple mode** (*Maintenance*) for everyday upkeep:
+
+1. **Scan** — run a read-only check of disposable caches, closed browser caches, system status, and optional maintenance items.
+2. **Review** — inspect the preview plan, exact sizes, risk grades, and what will be skipped (for example, running apps). Nothing is selected automatically.
+3. **Apply (and keep the receipt)** — run the chosen items (Recycle Bin by default for cleanup), review the verified receipt, and revert configuration changes later from the **Journal** if needed.
+
+## Advanced mode
+
+A toggle in the top bar switches to **Advanced mode** (remembered between runs):
+
+- **System** — per-volume space, hardware summary, status cards, large-file and duplicate finder.
+- **Cleaning rules** — 75 declarative rules (system/user temp, crash dumps, GPU shader caches, Windows Update/Delivery Optimization caches, browsers, messengers, game launchers, developer/IDE caches) with per-file preview and exclusions.
+- **Privacy** — 61 reversible registry/service/scheduled-task rules (telemetry, ads, AI features, browser policies, repair rules) plus drift checking after Windows updates.
+- **Customization** — 24 reversible Explorer, taskbar, desktop, and system toggles.
+- **Apps & Startup** — Win32/MSI and Store app inventory with a protected AppX whitelist; inspection and reversible disabling of startup entries.
+- **Journal & Restore** — DPAPI + HMAC session history, conflict-aware revert, and manual restore-point creation (restore-point deletion is disabled in OptiBox).
+- **Network & Tools** — DNS profiles with revert, `hosts` editor, read-only open ports viewer, read-only duplicate finder, file-lock inspector (Restart Manager), safe/forced USB eject (protecting OS volume and physical disk), and WSL2 management.
+- **Updates & Reinstall profile** — separate WinGet and Windows Update checks with explicit confirmation; portable `.wcprofile.json` import/export without auto-apply.
+- **Microsoft Defender (real-time toggle only)** — shows actual status and toggles real-time protection only. OptiBox never disables Tamper Protection or Defender services; Windows may re-enable protection automatically.
+
+## What OptiBox does NOT do
+
+- It does **not** claim to "speed up Windows", "boost FPS", or free RAM magically.
+- It does **not** batch-clean the Windows registry.
+- It does **not** delete Windows restore points or alter system trust stores.
+- It does **not** run elevated by default or hide silent failures.
+
+## Requirements
+
+- **OS:** Windows 10 (2004 / build `19041` or newer) or Windows 11, **x64** (`win-x64`).
+  - Core/agent target `net10.0-windows10.0.19041.0`; UI targets `net10.0-windows10.0.26100.0` with `SupportedOSPlatformVersion` `10.0.19041.0`.
+- **Runtime:**
+  - **Deploy build** (default): requires **.NET 10 Desktop Runtime (x64)**.
+  - **Portable build** (`-Portable`): self-contained single-file executable (bundles .NET).
+- **Building from source:** .NET 10 SDK (pinned via `global.json` to `10.0.404` with `latestPatch` roll-forward) and Windows PowerShell 5.1.
+
+## Build from source
+
+```powershell
+# Safe offline verification: Release build, catalog checks, static checks, offline xUnit tests
+powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -SkipPublish
+
+# Full publish pipeline (use in a build/VM environment only; creates app\OptiBox.exe + dist\*.zip)
+powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
+```
+
+By default, closing the window exits OptiBox; minimize-to-tray, auto-start with Windows, and reminders are opt-in in Settings.
+
+> **Important:** do not run live OS mutation tests (`WC_RUN_LIVE_TESTS=1`), installer scripts, or release packaging on an everyday workstation. Use a disposable Windows VM. See [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md).
+
+## Reverting changes
+
+1. Open **Advanced mode → Journal** (or the revert control after a Simple mode run).
+2. Select the session you want to undo and review its items.
+3. Click **Revert**. Each entry is checked against its recorded `before` and `after` values; if something else modified the setting since, OptiBox reports a `Conflict` rather than overwriting it.
+
+## Screenshots
+
+*Not captured yet (`NOT_RUN`).* Screenshots will only be added from a clean, synthetic test profile with no personal paths, usernames, or real disk contents:
+
+- `docs/screenshots/simple-mode.png` — *Placeholder: Simple mode (Maintenance) before scan*
+- `docs/screenshots/clean-preview.png` — *Placeholder: Two-phase cleanup preview dialog with risk grades and skip reasons*
+- `docs/screenshots/journal-revert.png` — *Placeholder: Journal view showing a reversible session and receipt*
+- `docs/screenshots/advanced-privacy.png` — *Placeholder: Advanced mode — Privacy rules and drift check*
+
+## Documentation
+
+- [Russian README](README.ru.md)
+- [CONTRIBUTING.md](CONTRIBUTING.md) — developer setup, catalog rule policy, PR guidelines
+- [SECURITY.md](SECURITY.md) — security model and vulnerability reporting
+- [CHANGELOG.md](CHANGELOG.md) — history of recent changes
+- [AGENTS.md](AGENTS.md) — agent entry point, audit protocol and safety invariants
+- [docs/TECHNICAL.md](docs/TECHNICAL.md) — technical architecture, broker policy, journal, cleanup pipeline, CI & rollback (Russian)
+- [КАРТА_ПРОЕКТА.md](КАРТА_ПРОЕКТА.md) — detailed module map (Russian)
+- [catalog/SCHEMA.md](catalog/SCHEMA.md) — catalog schema v1 and risk policy (Russian)
+
+## License & third-party notices
+
+OptiBox is licensed under the [MIT License](LICENSE).
+Third-party data, patterns, and library attributions are documented in [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt).

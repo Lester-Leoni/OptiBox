@@ -1,0 +1,22 @@
+# Minimal editorconfig matching existing repository style.
+# Do not mass-reformat existing files to satisfy new rules.
+root = true
+
+[*]
+charset = utf-8
+end_of_line = crlf
+insert_final_newline = false
+trim_trailing_whitespace = true
+
+[*.cs]
+indent_style = space
+indent_size = 4
+
+[*.{json,yml,yaml,csproj,props,xml}]
+indent_style = space
+indent_size = 2
+
+[*.ps1]
+indent_style = space
+indent_size = 4
+charset = utf-8-bom

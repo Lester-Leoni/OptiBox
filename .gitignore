@@ -1,0 +1,25 @@
+bin/
+obj/
+app/
+dist/
+publish/
+*.zip
+*.cer
+*.pfx
+*.snk
+*.key
+*.p12
+.env*
+*.log
+*.trx
+.vs/
+.vscode/
+.idea/
+*.user
+TestResults/
+desktop.ini
+Thumbs.db
+_kudu_review/
+Образец оптимизаторов/
+RC/
+OptiBox-Independent-Audit-*.md

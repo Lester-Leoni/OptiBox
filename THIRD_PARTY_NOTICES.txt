@@ -1,0 +1,79 @@
+THIRD-PARTY SOFTWARE NOTICES AND INFORMATION
+
+OptiBox incorporates or adapts data, patterns, and components from the following
+third-party works. Each component remains subject to the terms of its original
+license.
+
+--------------------------------------------------------------------------------
+1. Kudu (catalog/cleaning.json path rule baseline & Win32/privacy rule references)
+   License: MIT License
+   Copyright (c) 2026 Advent Development Inc
+
+   Permission is hereby granted, free of charge, to any person obtaining a copy
+   of this software and associated documentation files (the "Software"), to deal
+   in the Software without restriction, including without limitation the rights
+   to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+   copies of the Software, and to permit persons to whom the Software is
+   furnished to do so, subject to the following conditions:
+
+   The above copyright notice and this permission notice shall be included in all
+   copies or substantial portions of the Software.
+
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+   IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+   FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+   AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+   LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+   OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+   SOFTWARE.
+
+--------------------------------------------------------------------------------
+2. FluentCleaner (delete-access preflight probe & reparse-point safety pattern)
+   Source: https://github.com/builtbybel/FluentCleaner
+   License: MIT License
+   Copyright (c) 2026 A Belim app creation
+
+   Permission is hereby granted, free of charge, to any person obtaining a copy
+   of this software and associated documentation files (the "Software"), to deal
+   in the Software without restriction, including without limitation the rights
+   to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+   copies of the Software, and to permit persons to whom the Software is
+   furnished to do so, subject to the following conditions:
+
+   The above copyright notice and this permission notice shall be included in all
+   copies or substantial portions of the Software.
+
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+   IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+   FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+   AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+   LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+   OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+   SOFTWARE.
+
+--------------------------------------------------------------------------------
+3. Microsoft.WindowsPackageManager.ComInterop / Microsoft.WindowsPackageManager.InProcCom
+   Version: 1.29.380
+   License: MIT License
+   Copyright: (c) Microsoft Corporation. All rights reserved.
+   Full third-party notices for WinGet components are distributed alongside
+   published packages in WinGet-NOTICES.txt (sourced from the NuGet package's
+   NOTICE.txt).
+
+--------------------------------------------------------------------------------
+4. System.Security.Cryptography.ProtectedData
+   Version: 11.0.0
+   License: MIT License
+   Copyright: (c) Microsoft Corporation. All rights reserved.
+   Used at runtime for DPAPI protection of the local revert journal and scan plans.
+
+--------------------------------------------------------------------------------
+5. Test-only NuGet packages (not shipped in published OptiBox binaries)
+   - Microsoft.NET.Test.Sdk 18.12.0 — MIT License ((c) Microsoft Corporation. All rights reserved.)
+   - xunit 2.9.3 — Apache-2.0 (Copyright (C) .NET Foundation)
+   - xunit.runner.visualstudio 4.0.1 — Apache-2.0 (Copyright (C) .NET Foundation)
+
+--------------------------------------------------------------------------------
+6. UI Icons & Artwork (src/Wc.App/OptiBox.ico, WcIcons.cs)
+   Project-original vector GDI+ glyphs and application icon asset prepared for
+   OptiBox; no third-party GPL/CC-BY-SA icon packs are bundled.

@@ -1,0 +1,2744 @@
+﻿{
+  "$schemaVersion": 1,
+  "category": "privacy",
+  "entries": [
+    {
+      "id": "privacy.telemetry.diagtrack",
+      "category": "privacy",
+      "title": "Служба DiagTrack (Connected User Experiences and Telemetry)",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": true,
+      "requiresReboot": false,
+      "applicability": {
+        "minBuild": 10240,
+        "maxBuild": null
+      },
+      "verification": {
+        "evidence": "Служба телеметрии Windows; отключение проверено живыми прогонами WinControl 2.x",
+        "verifiedAt": "2026-11-21",
+        "references": [
+          "WinControl-v2.1.3/Modules_Sources/Telemetry_Switch.ps1:141-146"
+        ]
+      },
+      "payload": [
+        {
+          "op": "service",
+          "name": "DiagTrack",
+          "startup": "Disabled"
+        }
+      ],
+      "group": "Телеметрия и диагностика"
+    },
+    {
+      "id": "privacy.telemetry.dmwappush",
+      "category": "privacy",
+      "title": "Служба dmwappushservice (канал WAP-пуш-сообщений телеметрии)",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": true,
+      "requiresReboot": false,
+      "applicability": {
+        "minBuild": 10240,
+        "maxBuild": null
+      },
+      "verification": {
+        "evidence": "Отключение проверено живыми прогонами WinControl 2.x",
+        "verifiedAt": "2026-11-21",
+        "references": [
+          "WinControl-v2.1.3/Modules_Sources/Telemetry_Switch.ps1:141-146"
+        ]
+      },
+      "payload": [
+        {
+          "op": "service",
+          "name": "dmwappushservice",
+          "startup": "Disabled"
+        }
+      ],
+      "group": "Телеметрия и диагностика"
+    },
+    {
+      "id": "privacy.telemetry.wersvc",
+      "category": "privacy",
+      "title": "Служба WerSvc (отчёты об ошибках Windows)",
+      "risk": "medium",
+      "defaultSelected": false,
+      "requiresAdmin": true,
+      "requiresReboot": false,
+      "applicability": {
+        "minBuild": 10240,
+        "maxBuild": null
+      },
+      "verification": {
+        "evidence": "Отключение проверено живыми прогонами WinControl 2.x",
+        "verifiedAt": "2026-11-21",
+        "references": [
+          "WinControl-v2.1.3/Modules_Sources/Telemetry_Switch.ps1:141-146"
+        ]
+      },
+      "payload": [
+        {
+          "op": "service",
+          "name": "WerSvc",
+          "startup": "Disabled"
+        }
+      ],
+      "group": "Телеметрия и диагностика"
+    },
+    {
+      "id": "privacy.telemetry.allowtelemetry",
+      "category": "privacy",
+      "title": "Политика AllowTelemetry=0 (на Home/Pro Windows сводит к минимуму «Обязательные», 0 — только Enterprise/Education)",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": true,
+      "requiresReboot": false,
+      "applicability": {
+        "minBuild": 10240,
+        "maxBuild": null
+      },
+      "verification": {
+        "evidence": "Политика DataCollection; проверено живыми прогонами WinControl 2.x и сверкой с Kudu privacy-shield",
+        "verifiedAt": "2026-11-21",
+        "references": [
+          "WinControl-v2.1.3/Modules_Sources/Telemetry_Switch.ps1:148-151",
+          "kudu-main/src/main/ipc/privacy-shield.ipc.ts (telemetry category)"
+        ]
+      },
+      "payload": [
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\DataCollection",
+          "name": "AllowTelemetry",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        }
+      ],
+      "group": "Телеметрия и диагностика"
+    },
+    {
+      "id": "privacy.telemetry.required-only",
+      "category": "privacy",
+      "title": "Уровень обязательной диагностики Windows",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": true,
+      "requiresReboot": false,
+      "applicability": {
+        "minBuild": 10240,
+        "maxBuild": null
+      },
+      "verification": {
+        "evidence": "Документированное Microsoft значение политики AllowTelemetry для обязательной диагностики",
+        "verifiedAt": "2026-12-09",
+        "references": [
+          "https://learn.microsoft.com/windows/privacy/configure-windows-diagnostic-data-in-your-organization"
+        ]
+      },
+      "payload": [
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\DataCollection",
+          "name": "AllowTelemetry",
+          "type": "dword",
+          "value": "1",
+          "remove": false
+        }
+      ],
+      "group": "Телеметрия и диагностика"
+    },
+    {
+      "id": "privacy.telemetry.wer-policy",
+      "category": "privacy",
+      "title": "Политика отключения отчётов об ошибках",
+      "risk": "medium",
+      "defaultSelected": false,
+      "requiresAdmin": true,
+      "requiresReboot": false,
+      "applicability": {
+        "minBuild": 10240,
+        "maxBuild": null
+      },
+      "verification": {
+        "evidence": "Проверено живыми прогонами WinControl 2.x",
+        "verifiedAt": "2026-11-21",
+        "references": [
+          "WinControl-v2.1.3/Modules_Sources/Telemetry_Switch.ps1:153-155"
+        ]
+      },
+      "payload": [
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\Windows Error Reporting",
+          "name": "Disabled",
+          "type": "dword",
+          "value": "1",
+          "remove": false
+        }
+      ],
+      "group": "Телеметрия и диагностика"
+    },
+    {
+      "id": "privacy.consumer.cloudcontent",
+      "category": "privacy",
+      "title": "Политика DisableWindowsConsumerFeatures (действует только в Enterprise/Education)",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": true,
+      "requiresReboot": false,
+      "applicability": {
+        "minBuild": 10240,
+        "maxBuild": null
+      },
+      "verification": {
+        "evidence": "Проверено живыми прогонами WinControl 2.x",
+        "verifiedAt": "2026-11-21",
+        "references": [
+          "WinControl-v2.1.3/Modules_Sources/Telemetry_Switch.ps1:157-159"
+        ]
+      },
+      "payload": [
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\CloudContent",
+          "name": "DisableWindowsConsumerFeatures",
+          "type": "dword",
+          "value": "1",
+          "remove": false
+        }
+      ],
+      "group": "Реклама и рекомендации"
+    },
+    {
+      "id": "privacy.ads.advertisingid",
+      "category": "privacy",
+      "title": "Политика отключения рекламного идентификатора",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": true,
+      "requiresReboot": false,
+      "applicability": {
+        "minBuild": 10240,
+        "maxBuild": null
+      },
+      "verification": {
+        "evidence": "Проверено живыми прогонами WinControl 2.x",
+        "verifiedAt": "2026-11-21",
+        "references": [
+          "WinControl-v2.1.3/Modules_Sources/Telemetry_Switch.ps1:161-163"
+        ]
+      },
+      "payload": [
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\AdvertisingInfo",
+          "name": "DisabledByGroupPolicy",
+          "type": "dword",
+          "value": "1",
+          "remove": false
+        }
+      ],
+      "group": "Реклама и рекомендации"
+    },
+    {
+      "id": "privacy.activity.activityfeed",
+      "category": "privacy",
+      "title": "Журнал действий (Timeline): отключить сбор и публикацию активностей",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": true,
+      "requiresReboot": false,
+      "applicability": {
+        "minBuild": 17134,
+        "maxBuild": null
+      },
+      "verification": {
+        "evidence": "EnableActivityFeed/PublishUserActivities/UploadUserActivities — по коду Kudu privacy-shield (категория telemetry)",
+        "verifiedAt": "2026-11-21",
+        "references": [
+          "kudu-main/src/main/ipc/privacy-shield.ipc.ts (HKLM System\\EnableActivityFeed)"
+        ]
+      },
+      "payload": [
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\System",
+          "name": "EnableActivityFeed",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\System",
+          "name": "PublishUserActivities",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\System",
+          "name": "UploadUserActivities",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        }
+      ],
+      "group": "Телеметрия и диагностика"
+    },
+    {
+      "id": "privacy.feedback.siuf",
+      "category": "privacy",
+      "title": "Запросы обратной связи Windows (Siuf) и их задачи",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": true,
+      "requiresReboot": false,
+      "applicability": {
+        "minBuild": 10240,
+        "maxBuild": null
+      },
+      "verification": {
+        "evidence": "NumberOfSIUFInPeriod=0 (Kudu) + отключение группы задач Feedback\\Siuf (наши живые прогоны)",
+        "verifiedAt": "2026-11-21",
+        "references": [
+          "kudu-main/src/main/ipc/privacy-shield.ipc.ts (HKCU Siuf\\Rules)",
+          "WinControl-v2.1.3/Modules_Sources/Telemetry_Switch.ps1:166-169"
+        ]
+      },
+      "payload": [
+        {
+          "op": "registry",
+          "path": "HKCU:\\SOFTWARE\\Microsoft\\Siuf\\Rules",
+          "name": "NumberOfSIUFInPeriod",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        },
+        {
+          "op": "task",
+          "path": "\\Microsoft\\Windows\\Feedback\\Siuf\\",
+          "state": "Disabled"
+        }
+      ],
+      "group": "Телеметрия и диагностика"
+    },
+    {
+      "id": "privacy.input.tipc",
+      "category": "privacy",
+      "title": "Пользовательская рукописная клавиатура и типографика (TIPC)",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "applicability": {
+        "minBuild": 10240,
+        "maxBuild": null
+      },
+      "verification": {
+        "evidence": "HKCU Input\\TIPC\\Enabled=0 — по коду Kudu privacy-shield",
+        "verifiedAt": "2026-11-21",
+        "references": [
+          "kudu-main/src/main/ipc/privacy-shield.ipc.ts (HKCU Input\\TIPC)"
+        ]
+      },
+      "payload": [
+        {
+          "op": "registry",
+          "path": "HKCU:\\SOFTWARE\\Microsoft\\Input\\TIPC",
+          "name": "Enabled",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        }
+      ],
+      "group": "Телеметрия и диагностика"
+    },
+    {
+      "id": "privacy.personalization.tailored",
+      "category": "privacy",
+      "title": "Персонализированные впечатления на основе диагностических данных",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "applicability": {
+        "minBuild": 17134,
+        "maxBuild": null
+      },
+      "verification": {
+        "evidence": "TailoredExperiencesWithDiagnosticDataEnabled=0 — по коду Kudu privacy-shield",
+        "verifiedAt": "2026-11-21",
+        "references": [
+          "kudu-main/src/main/ipc/privacy-shield.ipc.ts (HKCU Privacy\\TailoredExperiences)"
+        ]
+      },
+      "payload": [
+        {
+          "op": "registry",
+          "path": "HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Privacy",
+          "name": "TailoredExperiencesWithDiagnosticDataEnabled",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        }
+      ],
+      "group": "Телеметрия и диагностика"
+    },
+    {
+      "id": "privacy.tracking.starttrackprogs",
+      "category": "privacy",
+      "title": "Отслеживание запусков приложений (Start_TrackProgs)",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "applicability": {
+        "minBuild": 10240,
+        "maxBuild": null
+      },
+      "verification": {
+        "evidence": "Start_TrackProgs=0 — по коду Kudu privacy-shield",
+        "verifiedAt": "2026-11-21",
+        "references": [
+          "kudu-main/src/main/ipc/privacy-shield.ipc.ts (HKCU Explorer\\Advanced\\Start_TrackProgs)"
+        ]
+      },
+      "payload": [
+        {
+          "op": "registry",
+          "path": "HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+          "name": "Start_TrackProgs",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        }
+      ],
+      "group": "Телеметрия и диагностика"
+    },
+    {
+      "id": "privacy.deliveryopt.dodownloadmode",
+      "category": "privacy",
+      "title": "Delivery Optimization: режим DODownloadMode=0 (без раздачи обновлений другим ПК)",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": true,
+      "requiresReboot": false,
+      "applicability": {
+        "minBuild": 10240,
+        "maxBuild": null
+      },
+      "verification": {
+        "evidence": "DODownloadMode=0 — по коду Kudu privacy-shield",
+        "verifiedAt": "2026-11-21",
+        "references": [
+          "kudu-main/src/main/ipc/privacy-shield.ipc.ts (HKLM DeliveryOptimization\\DODownloadMode)"
+        ]
+      },
+      "payload": [
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\DeliveryOptimization",
+          "name": "DODownloadMode",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        }
+      ],
+      "group": "Поиск и облако"
+    },
+    {
+      "id": "privacy.consumer.contentdelivery",
+      "category": "privacy",
+      "title": "Реклама и предустановленный контент (ContentDeliveryManager)",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "applicability": {
+        "minBuild": 10240,
+        "maxBuild": null
+      },
+      "verification": {
+        "evidence": "SubscribedContent-338393/338389, SystemPaneSuggestions, RotatingLockScreen, SilentInstalledApps, PreInstalledApps — по коду Kudu privacy-shield",
+        "verifiedAt": "2026-11-21",
+        "references": [
+          "kudu-main/src/main/ipc/privacy-shield.ipc.ts (HKCU ContentDeliveryManager)"
+        ]
+      },
+      "payload": [
+        {
+          "op": "registry",
+          "path": "HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+          "name": "SubscribedContent-338393Enabled",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+          "name": "SubscribedContent-338389Enabled",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+          "name": "SystemPaneSuggestionsEnabled",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+          "name": "RotatingLockScreenEnabled",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+          "name": "SilentInstalledAppsEnabled",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+          "name": "PreInstalledAppsEnabled",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        }
+      ],
+      "group": "Реклама и рекомендации"
+    },
+    {
+      "id": "privacy.ai.recall",
+      "category": "privacy",
+      "title": "Recall/AI-анализ: DisableAIDataAnalysis (только 24H2+)",
+      "risk": "medium",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": true,
+      "applicability": {
+        "minBuild": 26100,
+        "maxBuild": null
+      },
+      "verification": {
+        "evidence": "WindowsAI\\DisableAIDataAnalysis=1 — по коду Kudu privacy-shield; гейт по сборке 24H2",
+        "verifiedAt": "2026-11-21",
+        "references": [
+          "kudu-main/src/main/ipc/privacy-shield.ipc.ts (HKCU WindowsAI)"
+        ]
+      },
+      "payload": [
+        {
+          "op": "registry",
+          "path": "HKCU:\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsAI",
+          "name": "DisableAIDataAnalysis",
+          "type": "dword",
+          "value": "1",
+          "remove": false
+        }
+      ],
+      "group": "ИИ-функции"
+    },
+    {
+      "id": "privacy.search.suggestions",
+      "category": "privacy",
+      "title": "Поиск Пуска: отключить веб-подсказки Bing",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "applicability": {
+        "minBuild": 10240,
+        "maxBuild": null
+      },
+      "verification": {
+        "evidence": "DisableSearchBoxSuggestions (политика) + BingSearchEnabled=0 — по коду Kudu privacy-shield",
+        "verifiedAt": "2026-11-21",
+        "references": [
+          "kudu-main/src/main/ipc/privacy-shield.ipc.ts (search category)"
+        ]
+      },
+      "payload": [
+        {
+          "op": "registry",
+          "path": "HKCU:\\SOFTWARE\\Policies\\Microsoft\\Windows\\Explorer",
+          "name": "DisableSearchBoxSuggestions",
+          "type": "dword",
+          "value": "1",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Search",
+          "name": "BingSearchEnabled",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        }
+      ],
+      "group": "Поиск и облако"
+    },
+    {
+      "id": "privacy.tasks.ceip",
+      "category": "privacy",
+      "title": "Задачи CEIP и Application Experience (Compatibility Appraiser и др.)",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": true,
+      "requiresReboot": false,
+      "applicability": {
+        "minBuild": 10240,
+        "maxBuild": null
+      },
+      "verification": {
+        "evidence": "Группы задач проверены живыми прогонами WinControl 2.x (симметричный откат включён)",
+        "verifiedAt": "2026-11-21",
+        "references": [
+          "WinControl-v2.1.3/Modules_Sources/Telemetry_Switch.ps1:166-169",
+          "kudu-main/src/main/ipc/privacy-shield.ipc.ts (tasks category)"
+        ]
+      },
+      "payload": [
+        {
+          "op": "task",
+          "path": "\\Microsoft\\Windows\\Customer Experience Improvement Program\\",
+          "state": "Disabled"
+        },
+        {
+          "op": "task",
+          "path": "\\Microsoft\\Windows\\Application Experience\\",
+          "state": "Disabled"
+        },
+        {
+          "op": "task",
+          "path": "\\Microsoft\\Windows\\Autochk\\Proxy",
+          "state": "Disabled"
+        }
+      ],
+      "group": "Телеметрия и диагностика"
+    },
+    {
+      "id": "privacy.tasks.diskdiagnostic",
+      "category": "privacy",
+      "title": "Задача DiskDiagnosticDataCollector",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": true,
+      "requiresReboot": false,
+      "applicability": {
+        "minBuild": 10240,
+        "maxBuild": null
+      },
+      "verification": {
+        "evidence": "По коду Kudu privacy-shield (задача DiskDiagnostic)",
+        "verifiedAt": "2026-11-21",
+        "references": [
+          "kudu-main/src/main/ipc/privacy-shield.ipc.ts (tasks category)"
+        ]
+      },
+      "payload": [
+        {
+          "op": "task",
+          "path": "\\Microsoft\\Windows\\DiskDiagnostic\\Microsoft-Windows-DiskDiagnosticDataCollector",
+          "state": "Disabled"
+        }
+      ],
+      "group": "Телеметрия и диагностика"
+    },
+    {
+      "id": "privacy.maps.mapsbroker",
+      "category": "privacy",
+      "title": "Служба и задачи Карт (MapsBroker, MapsToastTask, MapsUpdateTask)",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": true,
+      "requiresReboot": false,
+      "applicability": {
+        "minBuild": 10240,
+        "maxBuild": null
+      },
+      "verification": {
+        "evidence": "MapsBroker (Kudu services) + MapsUpdateTask/MapsToastTask (Kudu tasks)",
+        "verifiedAt": "2026-11-21",
+        "references": [
+          "kudu-main/src/main/ipc/privacy-shield.ipc.ts (services+tasks categories)"
+        ]
+      },
+      "payload": [
+        {
+          "op": "service",
+          "name": "MapsBroker",
+          "startup": "Disabled"
+        },
+        {
+          "op": "task",
+          "path": "\\Microsoft\\Windows\\Maps\\MapsToastTask",
+          "state": "Disabled"
+        },
+        {
+          "op": "task",
+          "path": "\\Microsoft\\Windows\\Maps\\MapsUpdateTask",
+          "state": "Disabled"
+        }
+      ],
+      "group": "Телеметрия и диагностика"
+    },
+    {
+      "id": "privacy.browser.edge",
+      "category": "privacy",
+      "title": "Телеметрия Microsoft Edge (политики)",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": true,
+      "requiresReboot": false,
+      "applicability": {
+        "minBuild": 10240,
+        "maxBuild": null
+      },
+      "verification": {
+        "evidence": "MetricsReportingEnabled/PersonalizationReportingEnabled=0 — по коду Kudu privacy-shield (Edge policies)",
+        "verifiedAt": "2026-11-21",
+        "references": [
+          "kudu-main/src/main/ipc/privacy-shield.ipc.ts (browser category, Edge)"
+        ]
+      },
+      "payload": [
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Edge",
+          "name": "MetricsReportingEnabled",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Edge",
+          "name": "PersonalizationReportingEnabled",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        }
+      ],
+      "group": "Браузеры"
+    },
+    {
+      "id": "privacy.browser.chrome",
+      "category": "privacy",
+      "title": "Телеметрия Google Chrome (политики)",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": true,
+      "requiresReboot": false,
+      "applicability": {
+        "minBuild": 10240,
+        "maxBuild": null
+      },
+      "verification": {
+        "evidence": "MetricsReportingEnabled/SafeBrowsingExtendedReportingEnabled=0 — по коду Kudu privacy-shield (Chrome policies)",
+        "verifiedAt": "2026-11-21",
+        "references": [
+          "kudu-main/src/main/ipc/privacy-shield.ipc.ts (browser category, Chrome)"
+        ]
+      },
+      "payload": [
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Google\\Chrome",
+          "name": "MetricsReportingEnabled",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Google\\Chrome",
+          "name": "SafeBrowsingExtendedReportingEnabled",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        }
+      ],
+      "group": "Браузеры"
+    },
+    {
+      "id": "privacy.browser.firefox",
+      "category": "privacy",
+      "title": "Телеметрия Mozilla Firefox (политики)",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": true,
+      "requiresReboot": false,
+      "applicability": {
+        "minBuild": 10240,
+        "maxBuild": null
+      },
+      "verification": {
+        "evidence": "DisableTelemetry=1, DisableDefaultBrowserAgent=1 — по коду Kudu privacy-shield (Firefox policies)",
+        "verifiedAt": "2026-11-21",
+        "references": [
+          "kudu-main/src/main/ipc/privacy-shield.ipc.ts (browser category, Firefox)"
+        ]
+      },
+      "payload": [
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Mozilla\\Firefox",
+          "name": "DisableTelemetry",
+          "type": "dword",
+          "value": "1",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Mozilla\\Firefox",
+          "name": "DisableDefaultBrowserAgent",
+          "type": "dword",
+          "value": "1",
+          "remove": false
+        }
+      ],
+      "group": "Браузеры"
+    },
+    {
+      "id": "privacy.defender.realtime-off",
+      "category": "privacy",
+      "title": "Отключить Defender в реальном времени (Windows игнорирует при включённой защите от подделки)",
+      "risk": "high",
+      "defaultSelected": false,
+      "requiresAdmin": true,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "Перенос с модуля Defender Master Switch 2.1.3: политики реестра - основной механизм; работает только при выключенной Защите от подделки (Tamper Protection). Откат - из журнала (восстановит прежнее состояние значений)",
+        "verifiedAt": "2026-11-21",
+        "references": [
+          "WinControl-v2.1.3/Modules_Sources/Defender_Master_Switch.ps1:182-201"
+        ]
+      },
+      "payload": [
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows Defender",
+          "name": "DisableAntiSpyware",
+          "type": "dword",
+          "value": "1",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows Defender\\Real-Time Protection",
+          "name": "DisableRealtimeMonitoring",
+          "type": "dword",
+          "value": "1",
+          "remove": false
+        }
+      ],
+      "group": "Безопасность"
+    },
+    {
+      "id": "privacy.defender.realtime-on",
+      "category": "privacy",
+      "title": "Вернуть Defender в реальном времени (убрать политики + запустить WinDefend)",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": true,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "Обратная операция к privacy.defender.realtime-off: политики удаляются (remove:true — целевое состояние 'значения нет'), служба WinDefend запускается сразу (startNow). Работает при выключенной Защите от подделки",
+        "verifiedAt": "2026-11-21",
+        "references": [
+          "WinControl-v2.1.3/Modules_Sources/Defender_Master_Switch.ps1:182-190"
+        ]
+      },
+      "payload": [
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows Defender",
+          "name": "DisableAntiSpyware",
+          "type": "dword",
+          "value": "0",
+          "remove": true
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows Defender\\Real-Time Protection",
+          "name": "DisableRealtimeMonitoring",
+          "type": "dword",
+          "value": "0",
+          "remove": true
+        },
+        {
+          "op": "service",
+          "name": "WinDefend",
+          "startNow": true
+        }
+      ],
+      "group": "Безопасность"
+    },
+    {
+      "id": "privacy.ads.start-recommendations",
+      "category": "privacy",
+      "title": "Меню «Пуск»: убрать рекомендации и продвигаемые приложения (Windows 11)",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "applicability": {
+        "minBuild": 22621,
+        "maxBuild": null
+      },
+      "verification": {
+        "evidence": "Пользовательский переключатель Windows 11 (Параметры → Персонализация → Пуск → «Показывать рекомендации с советами, продвижением приложений и др.»); план проверен на Windows 11 Pro 22.11.2026",
+        "verifiedAt": "2026-11-22",
+        "references": [
+          "Параметры → Персонализация → Пуск"
+        ]
+      },
+      "payload": [
+        {
+          "op": "registry",
+          "path": "HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+          "name": "Start_IrisRecommendations",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        }
+      ],
+      "group": "Реклама и рекомендации"
+    },
+    {
+      "id": "privacy.ads.explorer-sync-notifications",
+      "category": "privacy",
+      "title": "Проводник: убрать рекламу OneDrive/Microsoft 365 (уведомления поставщика синхронизации)",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "applicability": {
+        "minBuild": 10240,
+        "maxBuild": null
+      },
+      "verification": {
+        "evidence": "Пользовательский переключатель Проводника (Параметры папок → Вид → «Показывать уведомления поставщика синхронизации»)",
+        "verifiedAt": "2026-11-22",
+        "references": [
+          "Параметры папок → Вид"
+        ]
+      },
+      "payload": [
+        {
+          "op": "registry",
+          "path": "HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+          "name": "ShowSyncProviderNotifications",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        }
+      ],
+      "group": "Реклама и рекомендации"
+    },
+    {
+      "id": "privacy.ads.settings-suggestions",
+      "category": "privacy",
+      "title": "Параметры Windows: убрать «рекомендуемое содержимое» и советы",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "applicability": {
+        "minBuild": 10240,
+        "maxBuild": null
+      },
+      "verification": {
+        "evidence": "Пользовательский переключатель (Параметры → Конфиденциальность → Общие → «Показывать рекомендуемое содержимое в приложении Параметры») — значения ContentDeliveryManager",
+        "verifiedAt": "2026-11-22",
+        "references": [
+          "Параметры → Конфиденциальность и защита → Общие"
+        ]
+      },
+      "payload": [
+        {
+          "op": "registry",
+          "path": "HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+          "name": "SubscribedContent-353694Enabled",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+          "name": "SubscribedContent-353696Enabled",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+          "name": "SubscribedContent-338388Enabled",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        }
+      ],
+      "group": "Реклама и рекомендации"
+    },
+    {
+      "id": "privacy.ads.post-update-nags",
+      "category": "privacy",
+      "title": "После обновлений: без экранов «Добро пожаловать» и «Давайте завершим настройку»",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "applicability": {
+        "minBuild": 10240,
+        "maxBuild": null
+      },
+      "verification": {
+        "evidence": "Пользовательские переключатели (Параметры → Система → Уведомления → Дополнительные параметры: «Показывать экран приветствия…» и «Предлагать способы завершить настройку…»)",
+        "verifiedAt": "2026-11-22",
+        "references": [
+          "Параметры → Система → Уведомления → Дополнительные параметры"
+        ]
+      },
+      "payload": [
+        {
+          "op": "registry",
+          "path": "HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+          "name": "SubscribedContent-310093Enabled",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\UserProfileEngagement",
+          "name": "ScoobeSystemSettingEnabled",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        }
+      ],
+      "group": "Реклама и рекомендации"
+    },
+    {
+      "id": "privacy.ads.lockscreen-tips",
+      "category": "privacy",
+      "title": "Экран блокировки: без «интересных фактов, советов и рекламы»",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "applicability": {
+        "minBuild": 10240,
+        "maxBuild": null
+      },
+      "verification": {
+        "evidence": "Пользовательский переключатель (Параметры → Персонализация → Экран блокировки → «Интересные факты, подсказки…»)",
+        "verifiedAt": "2026-11-22",
+        "references": [
+          "Параметры → Персонализация → Экран блокировки"
+        ]
+      },
+      "payload": [
+        {
+          "op": "registry",
+          "path": "HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+          "name": "RotatingLockScreenOverlayEnabled",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+          "name": "SubscribedContent-338387Enabled",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        }
+      ],
+      "group": "Реклама и рекомендации"
+    },
+    {
+      "id": "privacy.search.highlights",
+      "category": "privacy",
+      "title": "Поиск: отключить «основные моменты поиска» (новости и баннеры в окне поиска)",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "applicability": {
+        "minBuild": 19041,
+        "maxBuild": null
+      },
+      "verification": {
+        "evidence": "Пользовательский переключатель (Параметры → Конфиденциальность → Разрешения для поиска → «Показывать основные моменты поиска»)",
+        "verifiedAt": "2026-11-22",
+        "references": [
+          "Параметры → Конфиденциальность и защита → Разрешения для поиска"
+        ]
+      },
+      "payload": [
+        {
+          "op": "registry",
+          "path": "HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\SearchSettings",
+          "name": "IsDynamicSearchBoxEnabled",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        }
+      ],
+      "group": "Поиск и облако"
+    },
+    {
+      "id": "privacy.speech.online",
+      "category": "privacy",
+      "title": "Онлайн-распознавание речи: не отправлять голос в облако Microsoft",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "applicability": {
+        "minBuild": 17134,
+        "maxBuild": null
+      },
+      "verification": {
+        "evidence": "Пользовательский переключатель (Параметры → Конфиденциальность → Речь → «Распознавание речи в сети»)",
+        "verifiedAt": "2026-11-22",
+        "references": [
+          "Параметры → Конфиденциальность и защита → Речь"
+        ]
+      },
+      "payload": [
+        {
+          "op": "registry",
+          "path": "HKCU:\\SOFTWARE\\Microsoft\\Speech_OneCore\\Settings\\OnlineSpeechPrivacy",
+          "name": "HasAccepted",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        }
+      ],
+      "group": "Телеметрия и диагностика"
+    },
+    {
+      "id": "privacy.web.language-list",
+      "category": "privacy",
+      "title": "Сайтам не сообщать список языков системы (HttpAcceptLanguageOptOut)",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "applicability": {
+        "minBuild": 10240,
+        "maxBuild": null
+      },
+      "verification": {
+        "evidence": "Пользовательский переключатель (Параметры → Конфиденциальность → Общие → «Разрешить веб-сайтам предоставлять местную информацию за счёт доступа к моему списку языков»)",
+        "verifiedAt": "2026-11-22",
+        "references": [
+          "Параметры → Конфиденциальность и защита → Общие"
+        ]
+      },
+      "payload": [
+        {
+          "op": "registry",
+          "path": "HKCU:\\Control Panel\\International\\User Profile",
+          "name": "HttpAcceptLanguageOptOut",
+          "type": "dword",
+          "value": "1",
+          "remove": false
+        }
+      ],
+      "group": "Телеметрия и диагностика"
+    },
+    {
+      "id": "privacy.ai.widgets",
+      "category": "privacy",
+      "title": "Виджеты и новости на панели задач: отключить политикой (Windows 11)",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": true,
+      "requiresReboot": false,
+      "applicability": {
+        "minBuild": 22000,
+        "maxBuild": null
+      },
+      "verification": {
+        "evidence": "Документированная групповая политика «Разрешить мини-приложения» (Policy CSP NewsAndInterests/AllowNewsAndInterests = 0)",
+        "verifiedAt": "2026-11-22",
+        "references": [
+          "Microsoft Learn: Policy CSP - NewsAndInterests (AllowNewsAndInterests)"
+        ]
+      },
+      "payload": [
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Dsh",
+          "name": "AllowNewsAndInterests",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        }
+      ],
+      "group": "ИИ-функции"
+    },
+    {
+      "id": "privacy.ai.copilot-policy",
+      "category": "privacy",
+      "title": "Copilot: политика отключения (23H2; в 24H2+ Copilot — приложение, удаляется в «Приложениях»)",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "applicability": {
+        "minBuild": 22621,
+        "maxBuild": null
+      },
+      "verification": {
+        "evidence": "Документированная политика TurnOffWindowsCopilot (WindowsAI). В 24H2 устарела вместе со встроенным Copilot: там пункт ничего не ломает и просто не действует",
+        "verifiedAt": "2026-11-22",
+        "references": [
+          "Microsoft Learn: Policy CSP - WindowsAI (TurnOffWindowsCopilot)"
+        ]
+      },
+      "payload": [
+        {
+          "op": "registry",
+          "path": "HKCU:\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsCopilot",
+          "name": "TurnOffWindowsCopilot",
+          "type": "dword",
+          "value": "1",
+          "remove": false
+        }
+      ],
+      "group": "ИИ-функции"
+    },
+    {
+      "id": "privacy.office.telemetry",
+      "category": "privacy",
+      "title": "Microsoft Office: не отправлять диагностические данные (уровень «Никакие»)",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "applicability": {
+        "minBuild": 10240,
+        "maxBuild": null
+      },
+      "verification": {
+        "evidence": "Документированная политика Microsoft 365 Apps «Configure the level of client software diagnostic data sent by Office to Microsoft»: sendtelemetry 1 обязательные, 2 необязательные, 3 никакие",
+        "verifiedAt": "2026-11-22",
+        "references": [
+          "Microsoft Learn: Use policy settings to manage privacy controls for Microsoft 365 Apps"
+        ]
+      },
+      "payload": [
+        {
+          "op": "registry",
+          "path": "HKCU:\\SOFTWARE\\Policies\\Microsoft\\office\\common\\clienttelemetry",
+          "name": "sendtelemetry",
+          "type": "dword",
+          "value": "3",
+          "remove": false
+        }
+      ],
+      "group": "Телеметрия и диагностика"
+    },
+    {
+      "id": "repair.windows.taskmgr",
+      "category": "privacy",
+      "title": "Починка Windows: вернуть Диспетчер задач (снять политику DisableTaskMgr)",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": true,
+      "requiresReboot": false,
+      "applicability": {
+        "minBuild": 10240,
+        "maxBuild": null
+      },
+      "verification": {
+        "evidence": "Восстановление доступа к Task Manager удалением запрещающего параметра DisableTaskMgr",
+        "verifiedAt": "2026-12-17",
+        "references": [
+          "Microsoft Learn: Remove Task Manager policy (DisableTaskMgr)"
+        ]
+      },
+      "payload": [
+        {
+          "op": "registry",
+          "path": "HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System",
+          "name": "DisableTaskMgr",
+          "type": "dword",
+          "remove": true
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System",
+          "name": "DisableTaskMgr",
+          "type": "dword",
+          "remove": true
+        }
+      ],
+      "group": "Ремонт Windows"
+    },
+    {
+      "id": "repair.windows.regedit",
+      "category": "privacy",
+      "title": "Починка Windows: вернуть Редактор реестра (снять политику DisableRegistryTools)",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": true,
+      "requiresReboot": false,
+      "applicability": {
+        "minBuild": 10240,
+        "maxBuild": null
+      },
+      "verification": {
+        "evidence": "Восстановление доступа к Regedit удалением запрещающего параметра DisableRegistryTools",
+        "verifiedAt": "2026-12-17",
+        "references": [
+          "Microsoft Learn: Disable registry editing tools policy (DisableRegistryTools)"
+        ]
+      },
+      "payload": [
+        {
+          "op": "registry",
+          "path": "HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System",
+          "name": "DisableRegistryTools",
+          "type": "dword",
+          "remove": true
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System",
+          "name": "DisableRegistryTools",
+          "type": "dword",
+          "remove": true
+        }
+      ],
+      "group": "Ремонт Windows"
+    },
+    {
+      "id": "repair.windows.cmd",
+      "category": "privacy",
+      "title": "Починка Windows: вернуть Командную строку (снять политику DisableCMD)",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "applicability": {
+        "minBuild": 10240,
+        "maxBuild": null
+      },
+      "verification": {
+        "evidence": "Восстановление доступа к командной строке удалением DisableCMD",
+        "verifiedAt": "2026-12-17",
+        "references": [
+          "Microsoft Learn: Prevent access to the command prompt (DisableCMD)"
+        ]
+      },
+      "payload": [
+        {
+          "op": "registry",
+          "path": "HKCU:\\SOFTWARE\\Policies\\Microsoft\\Windows\\System",
+          "name": "DisableCMD",
+          "type": "dword",
+          "remove": true
+        }
+      ],
+      "group": "Ремонт Windows"
+    },
+    {
+      "id": "repair.windows.explorer",
+      "category": "privacy",
+      "title": "Починка Windows: вернуть Параметры папок, «Выполнить» и Панель управления",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": true,
+      "requiresReboot": false,
+      "applicability": {
+        "minBuild": 10240,
+        "maxBuild": null
+      },
+      "verification": {
+        "evidence": "Снятие ограничительных политик проводника (NoFolderOptions, NoRun, NoControlPanel)",
+        "verifiedAt": "2026-12-17",
+        "references": [
+          "Microsoft Learn: Explorer Policies (NoFolderOptions, NoRun, NoControlPanel)"
+        ]
+      },
+      "payload": [
+        {
+          "op": "registry",
+          "path": "HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\Explorer",
+          "name": "NoFolderOptions",
+          "type": "dword",
+          "remove": true
+        },
+        {
+          "op": "registry",
+          "path": "HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\Explorer",
+          "name": "NoRun",
+          "type": "dword",
+          "remove": true
+        },
+        {
+          "op": "registry",
+          "path": "HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\Explorer",
+          "name": "NoControlPanel",
+          "type": "dword",
+          "remove": true
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\Explorer",
+          "name": "NoFolderOptions",
+          "type": "dword",
+          "remove": true
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\Explorer",
+          "name": "NoControlPanel",
+          "type": "dword",
+          "remove": true
+        }
+      ],
+      "group": "Ремонт Windows"
+    },
+    {
+      "id": "privacy.ai.recall-machine",
+      "category": "privacy",
+      "title": "Recall: запрет включения на уровне компьютера (AllowRecallEnablement=0, 24H2+)",
+      "risk": "medium",
+      "defaultSelected": false,
+      "requiresAdmin": true,
+      "requiresReboot": true,
+      "applicability": {
+        "minBuild": 26100,
+        "maxBuild": null
+      },
+      "verification": {
+        "evidence": "Документированные политики WindowsAI (DisableAIDataAnalysis=1, AllowRecallEnablement=0) для полного отключения Recall в системе",
+        "verifiedAt": "2026-12-17",
+        "references": [
+          "https://learn.microsoft.com/en-us/windows/client-management/manage-recall"
+        ]
+      },
+      "payload": [
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsAI",
+          "name": "DisableAIDataAnalysis",
+          "type": "dword",
+          "value": "1",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsAI",
+          "name": "AllowRecallEnablement",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        }
+      ],
+      "group": "ИИ-функции"
+    },
+    {
+      "id": "privacy.ai.click-to-do",
+      "category": "privacy",
+      "title": "Click to Do: отключить ИИ-действия с экраном (24H2+)",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": true,
+      "requiresReboot": false,
+      "applicability": {
+        "minBuild": 26100,
+        "maxBuild": null
+      },
+      "verification": {
+        "evidence": "Документированная политика DisableClickToDo=1 в HKLM и HKCU",
+        "verifiedAt": "2026-12-17",
+        "references": [
+          "https://learn.microsoft.com/en-us/windows/client-management/manage-click-to-do"
+        ]
+      },
+      "payload": [
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsAI",
+          "name": "DisableClickToDo",
+          "type": "dword",
+          "value": "1",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKCU:\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsAI",
+          "name": "DisableClickToDo",
+          "type": "dword",
+          "value": "1",
+          "remove": false
+        }
+      ],
+      "group": "ИИ-функции"
+    },
+    {
+      "id": "privacy.ai.fabric-manual",
+      "category": "privacy",
+      "title": "Служба Windows AI (WSAIFabricSvc): перевести в ручной запуск (24H2+)",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": true,
+      "requiresReboot": false,
+      "applicability": {
+        "minBuild": 26100,
+        "maxBuild": null
+      },
+      "verification": {
+        "evidence": "Перевод WSAIFabricSvc в Manual вместо Disabled, чтобы избежать поломки значков панели задач в 24H2/25H2",
+        "verifiedAt": "2026-12-17",
+        "references": [
+          "https://github.com/Raphire/Win11Debloat/pull/501"
+        ]
+      },
+      "payload": [
+        {
+          "op": "service",
+          "name": "WSAIFabricSvc",
+          "startup": "Manual"
+        }
+      ],
+      "group": "ИИ-функции"
+    },
+    {
+      "id": "privacy.ai.edge",
+      "category": "privacy",
+      "title": "Microsoft Edge: отключить ИИ-функции, боковую панель Copilot и Bing Chat",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": true,
+      "requiresReboot": false,
+      "applicability": {
+        "minBuild": 10240,
+        "maxBuild": null
+      },
+      "verification": {
+        "evidence": "Групповые политики Microsoft Edge для отключения Copilot, HubsSidebarEnabled, ComposeInlineEnabled и локальных ИИ-моделей",
+        "verifiedAt": "2026-12-17",
+        "references": [
+          "https://learn.microsoft.com/en-us/deployedge/microsoft-edge-policies/copilotpagecontext"
+        ]
+      },
+      "payload": [
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Edge",
+          "name": "CopilotCDPPageContext",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Edge",
+          "name": "CopilotPageContext",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Edge",
+          "name": "HubsSidebarEnabled",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Edge",
+          "name": "Microsoft365CopilotChatIconEnabled",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Edge",
+          "name": "EdgeEntraCopilotPageContext",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Edge",
+          "name": "EdgeHistoryAISearchEnabled",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Edge",
+          "name": "ComposeInlineEnabled",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Edge",
+          "name": "GenAILocalFoundationalModelSettings",
+          "type": "dword",
+          "value": "1",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Edge",
+          "name": "NewTabPageBingChatEnabled",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Edge",
+          "name": "AIGenThemesEnabled",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        }
+      ],
+      "group": "ИИ-функции"
+    },
+    {
+      "id": "privacy.ai.paint",
+      "category": "privacy",
+      "title": "Paint: отключить ИИ-функции (Cocreator, Generative Fill, Image Creator)",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": true,
+      "requiresReboot": false,
+      "applicability": {
+        "minBuild": 22621,
+        "maxBuild": null
+      },
+      "verification": {
+        "evidence": "Документированные политики Paint (DisableCocreator, DisableGenerativeFill, DisableImageCreator, DisableGenerativeErase, DisableRemoveBackground)",
+        "verifiedAt": "2026-12-17",
+        "references": [
+          "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-windowsai#disablecocreator"
+        ]
+      },
+      "payload": [
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\Paint",
+          "name": "DisableCocreator",
+          "type": "dword",
+          "value": "1",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\Paint",
+          "name": "DisableGenerativeFill",
+          "type": "dword",
+          "value": "1",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\Paint",
+          "name": "DisableImageCreator",
+          "type": "dword",
+          "value": "1",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\Paint",
+          "name": "DisableGenerativeErase",
+          "type": "dword",
+          "value": "1",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\Paint",
+          "name": "DisableRemoveBackground",
+          "type": "dword",
+          "value": "1",
+          "remove": false
+        }
+      ],
+      "group": "ИИ-функции"
+    },
+    {
+      "id": "privacy.ai.notepad",
+      "category": "privacy",
+      "title": "Блокнот (Notepad): отключить встроенные ИИ-функции",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": true,
+      "requiresReboot": false,
+      "applicability": {
+        "minBuild": 22621,
+        "maxBuild": null
+      },
+      "verification": {
+        "evidence": "Документированная политика DisableAIFeatures=1 для Windows Notepad",
+        "verifiedAt": "2026-12-17",
+        "references": [
+          "https://learn.microsoft.com/en-us/windows/client-management/manage-notepad"
+        ]
+      },
+      "payload": [
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\WindowsNotepad",
+          "name": "DisableAIFeatures",
+          "type": "dword",
+          "value": "1",
+          "remove": false
+        }
+      ],
+      "group": "ИИ-функции"
+    },
+    {
+      "id": "privacy.ai.settings-agent",
+      "category": "privacy",
+      "title": "Параметры Windows: отключить ИИ-агента поиска настроек (24H2+)",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": true,
+      "requiresReboot": false,
+      "applicability": {
+        "minBuild": 26100,
+        "maxBuild": null
+      },
+      "verification": {
+        "evidence": "Документированная политика WindowsAI DisableSettingsAgent=1",
+        "verifiedAt": "2026-12-17",
+        "references": [
+          "https://learn.microsoft.com/windows/client-management/mdm/policy-csp-windowsai#disablesettingsagent"
+        ]
+      },
+      "payload": [
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsAI",
+          "name": "DisableSettingsAgent",
+          "type": "dword",
+          "value": "1",
+          "remove": false
+        }
+      ],
+      "group": "ИИ-функции"
+    },
+    {
+      "id": "privacy.cloud.clipboard-sync",
+      "category": "privacy",
+      "title": "Буфер обмена: запретить облачную синхронизацию между устройствами",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": true,
+      "requiresReboot": false,
+      "applicability": {
+        "minBuild": 17763,
+        "maxBuild": null
+      },
+      "verification": {
+        "evidence": "Документированная политика AllowCrossDeviceClipboard=0 (локальный журнал Win+V сохраняется)",
+        "verifiedAt": "2026-12-17",
+        "references": [
+          "https://learn.microsoft.com/windows/client-management/mdm/policy-csp-privacy#allowcrossdeviceclipboard"
+        ]
+      },
+      "payload": [
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\System",
+          "name": "AllowCrossDeviceClipboard",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        }
+      ],
+      "group": "Поиск и облако"
+    },
+    {
+      "id": "privacy.consumer.no-devhome-outlook",
+      "category": "privacy",
+      "title": "Windows Update: не устанавливать повторно Dev Home и новый Outlook",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": true,
+      "requiresReboot": false,
+      "applicability": {
+        "minBuild": 22621,
+        "maxBuild": null
+      },
+      "verification": {
+        "evidence": "Флаги завершения задач UScheduler (DevHomeUpdate / OutlookUpdate workCompleted=1)",
+        "verifiedAt": "2026-12-17",
+        "references": [
+          "https://github.com/Atlas-OS/Atlas/blob/main/src/Executables/AtlasModules/Scripts/Tweaks/qol/windows-update/disable-auto-updates.psd1"
+        ]
+      },
+      "payload": [
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\WindowsUpdate\\Orchestrator\\UScheduler\\DevHomeUpdate",
+          "name": "workCompleted",
+          "type": "dword",
+          "value": "1",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\WindowsUpdate\\Orchestrator\\UScheduler\\OutlookUpdate",
+          "name": "workCompleted",
+          "type": "dword",
+          "value": "1",
+          "remove": false
+        }
+      ],
+      "group": "Реклама и рекомендации"
+    },
+    {
+      "id": "privacy.telemetry.dotnet-cli",
+      "category": "privacy",
+      "title": ".NET SDK / CLI: отключить сбор телеметрии (DOTNET_CLI_TELEMETRY_OPTOUT=1)",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": true,
+      "requiresReboot": false,
+      "applicability": {
+        "minBuild": 10240,
+        "maxBuild": null
+      },
+      "verification": {
+        "evidence": "Официальная переменная среды .NET SDK DOTNET_CLI_TELEMETRY_OPTOUT=1",
+        "verifiedAt": "2026-12-17",
+        "references": [
+          "https://learn.microsoft.com/dotnet/core/tools/telemetry"
+        ]
+      },
+      "payload": [
+        {
+          "op": "registry",
+          "path": "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment",
+          "name": "DOTNET_CLI_TELEMETRY_OPTOUT",
+          "type": "string",
+          "value": "1",
+          "remove": false
+        }
+      ],
+      "group": "Телеметрия и диагностика"
+    },
+    {
+      "id": "privacy.apps.nvidia-telemetry",
+      "category": "privacy",
+      "title": "Панель управления NVIDIA: отключить сбор телеметрии",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "applicability": {
+        "minBuild": 10240,
+        "maxBuild": null
+      },
+      "verification": {
+        "evidence": "Параметр HKCU NVControlPanel2 OptInOrOutPreference=0",
+        "verifiedAt": "2026-12-17",
+        "references": [
+          "https://github.com/Atlas-OS/Atlas/blob/main/src/Executables/AtlasModules/Scripts/Tweaks/privacy/apps/disable-nvidia-telemetry.psd1"
+        ]
+      },
+      "payload": [
+        {
+          "op": "registry",
+          "path": "HKCU:\\Software\\NVIDIA Corporation\\NVControlPanel2\\Client",
+          "name": "OptInOrOutPreference",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        }
+      ],
+      "group": "Телеметрия и диагностика"
+    },
+    {
+      "id": "privacy.telemetry.kms-avs",
+      "category": "privacy",
+      "title": "Активация KMS / SPP: отключить отправку диагностических билетов (NoGenTicket=1)",
+      "risk": "medium",
+      "defaultSelected": false,
+      "requiresAdmin": true,
+      "requiresReboot": false,
+      "applicability": {
+        "minBuild": 10240,
+        "maxBuild": null
+      },
+      "verification": {
+        "evidence": "Групповая политика Software Protection Platform NoGenTicket=1; влияет на генерацию билетов онлайн-валидации SPP/AVS",
+        "verifiedAt": "2026-12-17",
+        "references": [
+          "https://admx.help/?Category=Windows_11_2022&Policy=Microsoft.Policies.SoftwareProtectionPlatform::NoAcquireGT"
+        ]
+      },
+      "payload": [
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows NT\\CurrentVersion\\Software Protection Platform",
+          "name": "NoGenTicket",
+          "type": "dword",
+          "value": "1",
+          "remove": false
+        }
+      ],
+      "group": "Телеметрия и диагностика"
+    },
+    {
+      "id": "privacy.telemetry.perftrack",
+      "category": "privacy",
+      "title": "PerfTrack (WDI): отключить сценарии отслеживания производительности",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": true,
+      "requiresReboot": false,
+      "applicability": {
+        "minBuild": 10240,
+        "maxBuild": null
+      },
+      "verification": {
+        "evidence": "Политика Windows Diagnostic Infrastructure PerfTrack ScenarioExecutionEnabled=0",
+        "verifiedAt": "2026-12-17",
+        "references": [
+          "https://github.com/Atlas-OS/Atlas/blob/main/src/Executables/AtlasModules/Scripts/Tweaks/privacy/disable-perf-track.psd1"
+        ]
+      },
+      "payload": [
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\WDI\\{9c5a40da-b965-4fc3-8781-88dd50a6299d}",
+          "name": "ScenarioExecutionEnabled",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        }
+      ],
+      "group": "Телеметрия и диагностика"
+    },
+    {
+      "id": "privacy.ai.chrome",
+      "category": "privacy",
+      "title": "Google Chrome: отключить ИИ-функции, подсказки и промо-блоки",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": true,
+      "requiresReboot": false,
+      "applicability": {
+        "minBuild": 10240,
+        "maxBuild": null
+      },
+      "verification": {
+        "evidence": "Официальные групповые политики Google Chrome (Gemini, AI Mode, GenAI в DevTools, HelpMeWrite/Read, HistorySearch, Shopping/Promotions)",
+        "verifiedAt": "2026-12-17",
+        "references": [
+          "https://github.com/corbindavenport/just-the-browser/blob/main/chrome/install.reg"
+        ]
+      },
+      "payload": [
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Google\\Chrome",
+          "name": "AIModeSettings",
+          "type": "dword",
+          "value": "1",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Google\\Chrome",
+          "name": "CreateThemesSettings",
+          "type": "dword",
+          "value": "2",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Google\\Chrome",
+          "name": "GeminiSettings",
+          "type": "dword",
+          "value": "1",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Google\\Chrome",
+          "name": "GenAILocalFoundationalModelSettings",
+          "type": "dword",
+          "value": "1",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Google\\Chrome",
+          "name": "HelpMeWriteSettings",
+          "type": "dword",
+          "value": "2",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Google\\Chrome",
+          "name": "HistorySearchSettings",
+          "type": "dword",
+          "value": "2",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Google\\Chrome",
+          "name": "TabCompareSettings",
+          "type": "dword",
+          "value": "2",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Google\\Chrome",
+          "name": "DevToolsGenAiSettings",
+          "type": "dword",
+          "value": "2",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Google\\Chrome",
+          "name": "SearchContentSharingSettings",
+          "type": "dword",
+          "value": "1",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Google\\Chrome",
+          "name": "HelpMeReadSettings",
+          "type": "dword",
+          "value": "2",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Google\\Chrome",
+          "name": "AutofillPredictionSettings",
+          "type": "dword",
+          "value": "2",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Google\\Chrome",
+          "name": "ChromeSuggestionsSettings",
+          "type": "dword",
+          "value": "1",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Google\\Chrome",
+          "name": "FindsSettings",
+          "type": "dword",
+          "value": "2",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Google\\Chrome",
+          "name": "ThirdPartyAiChatSettings",
+          "type": "dword",
+          "value": "1",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Google\\Chrome",
+          "name": "ShoppingListEnabled",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Google\\Chrome",
+          "name": "PromotionsEnabled",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Google\\Chrome",
+          "name": "DefaultBrowserSettingEnabled",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        }
+      ],
+      "group": "ИИ-функции"
+    },
+    {
+      "id": "privacy.ai.firefox",
+      "category": "privacy",
+      "title": "Mozilla Firefox: отключить ИИ-функции, подсказки и рекламу на новой вкладке",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": true,
+      "requiresReboot": false,
+      "applicability": {
+        "minBuild": 10240,
+        "maxBuild": null
+      },
+      "verification": {
+        "evidence": "Официальные политики Mozilla Firefox: GenerativeAI, AIControls, FirefoxHome SponsoredStories/SponsoredTopSites, FirefoxSuggest",
+        "verifiedAt": "2026-12-17",
+        "references": [
+          "https://github.com/corbindavenport/just-the-browser/blob/main/firefox/install.reg"
+        ]
+      },
+      "payload": [
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Mozilla\\Firefox",
+          "name": "DisableFirefoxStudies",
+          "type": "dword",
+          "value": "1",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Mozilla\\Firefox",
+          "name": "DontCheckDefaultBrowser",
+          "type": "dword",
+          "value": "1",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Mozilla\\Firefox",
+          "name": "VisualSearchEnabled",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Mozilla\\Firefox\\FirefoxHome",
+          "name": "SponsoredStories",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Mozilla\\Firefox\\FirefoxHome",
+          "name": "SponsoredTopSites",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Mozilla\\Firefox\\FirefoxHome",
+          "name": "Stories",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Mozilla\\Firefox\\FirefoxSuggest",
+          "name": "SponsoredSuggestions",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Mozilla\\Firefox\\GenerativeAI",
+          "name": "Enabled",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Mozilla\\Firefox\\GenerativeAI",
+          "name": "Chatbot",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Mozilla\\Firefox\\GenerativeAI",
+          "name": "LinkPreviews",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Mozilla\\Firefox\\GenerativeAI",
+          "name": "TabGroups",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Mozilla\\Firefox\\AIControls\\Default",
+          "name": "Value",
+          "type": "string",
+          "value": "blocked",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Mozilla\\Firefox\\AIControls\\SmartTabGroups",
+          "name": "Value",
+          "type": "string",
+          "value": "blocked",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Mozilla\\Firefox\\AIControls\\LinkPreviewKeyPoints",
+          "name": "Value",
+          "type": "string",
+          "value": "blocked",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Mozilla\\Firefox\\AIControls\\SidebarChatbot",
+          "name": "Value",
+          "type": "string",
+          "value": "blocked",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Mozilla\\Firefox\\AIControls\\SmartWindow",
+          "name": "Value",
+          "type": "string",
+          "value": "blocked",
+          "remove": false
+        }
+      ],
+      "group": "ИИ-функции"
+    },
+    {
+      "id": "privacy.browser.edge-bloat",
+      "category": "privacy",
+      "title": "Microsoft Edge: отключить рекламу, шопинг, промо-баннеры и автоимпорт",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": true,
+      "requiresReboot": false,
+      "applicability": {
+        "minBuild": 10240,
+        "maxBuild": null
+      },
+      "verification": {
+        "evidence": "Групповые политики Microsoft Edge (HideFirstRunExperience, StartupBoostEnabled, Rewards, Shopping, Recommendations, AutoImportAtFirstRun)",
+        "verifiedAt": "2026-12-17",
+        "references": [
+          "https://github.com/corbindavenport/just-the-browser/blob/main/edge/install.reg"
+        ]
+      },
+      "payload": [
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Edge",
+          "name": "HideFirstRunExperience",
+          "type": "dword",
+          "value": "1",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Edge",
+          "name": "ShowPDFDefaultRecommendationsEnabled",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Edge",
+          "name": "SpotlightExperiencesAndRecommendationsEnabled",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Edge",
+          "name": "WebToBrowserSignInEnabled",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Edge",
+          "name": "StartupBoostEnabled",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Edge",
+          "name": "NewTabPageContentEnabled",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Edge",
+          "name": "NewTabPageHideDefaultTopSites",
+          "type": "dword",
+          "value": "1",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Edge",
+          "name": "AutoImportAtFirstRun",
+          "type": "dword",
+          "value": "4",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Edge",
+          "name": "ImportOnEachLaunch",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Edge",
+          "name": "BuiltInAIAPIsEnabled",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Edge",
+          "name": "DefaultBrowserSettingEnabled",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Edge",
+          "name": "DefaultBrowserSettingsCampaignEnabled",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Edge",
+          "name": "EdgeShoppingAssistantEnabled",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Edge",
+          "name": "ShowAcrobatSubscriptionButton",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Edge",
+          "name": "ShowMicrosoftRewards",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Edge",
+          "name": "ShowRecommendationsEnabled",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Edge",
+          "name": "VisualSearchEnabled",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Edge",
+          "name": "CopilotAddressBarSuggestionsEnabled",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Edge",
+          "name": "AllowBrowsingWithCopilot",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Edge",
+          "name": "EdgeAutofillMlEnabled",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        }
+      ],
+      "group": "Браузеры"
+    },
+    {
+      "id": "privacy.browser.brave",
+      "category": "privacy",
+      "title": "Brave: отключить Brave AI, Crypto Wallet, Rewards, News и телеметрию P3A",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": true,
+      "requiresReboot": false,
+      "applicability": {
+        "minBuild": 10240,
+        "maxBuild": null
+      },
+      "verification": {
+        "evidence": "Официальные политики Brave Software (BraveAIChatEnabled, BraveWalletDisabled, BraveRewardsDisabled, BraveNewsDisabled, BraveP3AEnabled)",
+        "verifiedAt": "2026-12-17",
+        "references": [
+          "https://github.com/corbindavenport/just-the-browser/blob/main/brave/install.reg"
+        ]
+      },
+      "payload": [
+        {
+          "op": "registry",
+          "path": "HKLM:\\Software\\Policies\\BraveSoftware\\Brave",
+          "name": "GenAILocalFoundationalModelSettings",
+          "type": "dword",
+          "value": "1",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\Software\\Policies\\BraveSoftware\\Brave",
+          "name": "DefaultBrowserSettingEnabled",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\Software\\Policies\\BraveSoftware\\Brave",
+          "name": "DevToolsGenAiSettings",
+          "type": "dword",
+          "value": "2",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\Software\\Policies\\BraveSoftware\\Brave",
+          "name": "BraveWalletDisabled",
+          "type": "dword",
+          "value": "1",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\Software\\Policies\\BraveSoftware\\Brave",
+          "name": "BraveP3AEnabled",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\Software\\Policies\\BraveSoftware\\Brave",
+          "name": "BraveRewardsDisabled",
+          "type": "dword",
+          "value": "1",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\Software\\Policies\\BraveSoftware\\Brave",
+          "name": "BraveStatsPingEnabled",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\Software\\Policies\\BraveSoftware\\Brave",
+          "name": "BraveAIChatEnabled",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\Software\\Policies\\BraveSoftware\\Brave",
+          "name": "BraveNewsDisabled",
+          "type": "dword",
+          "value": "1",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\Software\\Policies\\BraveSoftware\\Brave",
+          "name": "BraveTalkDisabled",
+          "type": "dword",
+          "value": "1",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\Software\\Policies\\BraveSoftware\\Brave",
+          "name": "BraveWebDiscoveryEnabled",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        }
+      ],
+      "group": "Браузеры"
+    },
+    {
+      "id": "privacy.telemetry.powershell-cli",
+      "category": "privacy",
+      "group": "Телеметрия и диагностика",
+      "title": "PowerShell 7: отключить сбор телеметрии (POWERSHELL_TELEMETRY_OPTOUT=1)",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "applicability": {
+        "minBuild": 10240,
+        "maxBuild": null
+      },
+      "verification": {
+        "evidence": "Официальная переменная среды PowerShell POWERSHELL_TELEMETRY_OPTOUT=1 для текущего пользователя (действует для новых терминалов/после повторного входа)",
+        "verifiedAt": "2026-12-20",
+        "references": [
+          "https://learn.microsoft.com/powershell/module/microsoft.powershell.core/about/about_telemetry"
+        ]
+      },
+      "payload": [
+        {
+          "op": "registry",
+          "path": "HKCU:\\Environment",
+          "name": "POWERSHELL_TELEMETRY_OPTOUT",
+          "type": "string",
+          "value": "1",
+          "remove": false
+        }
+      ]
+    },
+    {
+      "id": "privacy.telemetry.dev-cli",
+      "category": "privacy",
+      "group": "Телеметрия и диагностика",
+      "title": "CLI разработчика: отключить телеметрию (Azure, Homebrew, vcpkg, Next.js, Astro, Turbo)",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "applicability": {
+        "minBuild": 10240,
+        "maxBuild": null
+      },
+      "verification": {
+        "evidence": "Официальные переменные среды отказа от телеметрии для Azure CLI, Homebrew (через проброс env/WSLENV), vcpkg, Next.js, Astro и Turborepo (действуют для новых терминалов/после повторного входа)",
+        "verifiedAt": "2026-12-20",
+        "references": [
+          "https://nextjs.org/telemetry",
+          "https://learn.microsoft.com/cli/azure/azure-cli-configuration#telemetry",
+          "https://learn.microsoft.com/vcpkg/concepts/glossary#telemetry",
+          "https://docs.brew.sh/Analytics",
+          "https://astro.build/telemetry/",
+          "https://turbo.build/repo/docs/telemetry"
+        ]
+      },
+      "payload": [
+        {
+          "op": "registry",
+          "path": "HKCU:\\Environment",
+          "name": "AZURE_CORE_COLLECT_TELEMETRY",
+          "type": "string",
+          "value": "0",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKCU:\\Environment",
+          "name": "HOMEBREW_NO_ANALYTICS",
+          "type": "string",
+          "value": "1",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKCU:\\Environment",
+          "name": "VCPKG_DISABLE_METRICS",
+          "type": "string",
+          "value": "1",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKCU:\\Environment",
+          "name": "NEXT_TELEMETRY_DISABLED",
+          "type": "string",
+          "value": "1",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKCU:\\Environment",
+          "name": "ASTRO_TELEMETRY_DISABLED",
+          "type": "string",
+          "value": "1",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKCU:\\Environment",
+          "name": "TURBO_TELEMETRY_DISABLED",
+          "type": "string",
+          "value": "1",
+          "remove": false
+        }
+      ]
+    },
+    {
+      "id": "privacy.telemetry.etw-autologger",
+      "category": "privacy",
+      "group": "Телеметрия и диагностика",
+      "title": "ETW AutoLogger: отключить сессии сбора телеметрии (DiagTrack-Listener, SQMLogger)",
+      "risk": "medium",
+      "defaultSelected": false,
+      "requiresAdmin": true,
+      "requiresReboot": true,
+      "applicability": {
+        "minBuild": 10240,
+        "maxBuild": null
+      },
+      "verification": {
+        "evidence": "Обратимое выставление Start=0 для журналов AutoLogger-Diagtrack-Listener и SQMLogger (вступает в силу после перезагрузки)",
+        "verifiedAt": "2026-12-20",
+        "references": [
+          "https://learn.microsoft.com/windows/win32/etw/configuring-and-starting-an-autologger-session"
+        ]
+      },
+      "payload": [
+        {
+          "op": "registry",
+          "path": "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\WMI\\Autologger\\AutoLogger-Diagtrack-Listener",
+          "name": "Start",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\WMI\\Autologger\\SQMLogger",
+          "name": "Start",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        }
+      ]
+    },
+    {
+      "id": "privacy.search.cloud-search",
+      "category": "privacy",
+      "group": "Поиск и облако",
+      "title": "Поиск Windows: отключить облачный и веб-поиск политикой (AllowCloudSearch=0)",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": true,
+      "requiresReboot": false,
+      "applicability": {
+        "minBuild": 10240,
+        "maxBuild": null
+      },
+      "verification": {
+        "evidence": "Официальные групповые политики Windows Search: AllowCloudSearch=0 и ConnectedSearchUseWeb=0",
+        "verifiedAt": "2026-12-20",
+        "references": [
+          "https://learn.microsoft.com/windows/client-management/mdm/policy-csp-search"
+        ]
+      },
+      "payload": [
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\Windows Search",
+          "name": "AllowCloudSearch",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        },
+        {
+          "op": "registry",
+          "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\Windows Search",
+          "name": "ConnectedSearchUseWeb",
+          "type": "dword",
+          "value": "0",
+          "remove": false
+        }
+      ]
+    }
+  ]
+}

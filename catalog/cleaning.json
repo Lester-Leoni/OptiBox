@@ -1,0 +1,2632 @@
+{
+  "$schemaVersion": 1,
+  "category": "cleaning",
+  "entries": [
+    {
+      "id": "clean.app.discord",
+      "category": "cleaning",
+      "group": "Мессенджеры",
+      "title": "Discord — кэши и логи",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "Пути и семантика из каталога Kudu (MIT); политика: minAgeDays добавлен нами, свежие файлы всегда защищены",
+        "verifiedAt": "2026-11-21",
+        "references": [
+          "github.com/adventdevinc/kudu rules/win32/apps.json (MIT) — data conversion"
+        ]
+      },
+      "paths": [
+        {
+          "path": "${APPDATA}/discord/Cache/Cache_Data",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${APPDATA}/discord/Code Cache",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${APPDATA}/discord/GPUCache",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${APPDATA}/discord/logs",
+          "minAgeDays": 7
+        }
+      ],
+      "skipIfRunning": [
+        "Discord.exe"
+      ]
+    },
+    {
+      "id": "clean.app.teams",
+      "category": "cleaning",
+      "group": "Мессенджеры",
+      "title": "Microsoft Teams — кэш",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "Пути и семантика из каталога Kudu (MIT); политика: minAgeDays добавлен нами, свежие файлы всегда защищены",
+        "verifiedAt": "2026-11-21",
+        "references": [
+          "github.com/adventdevinc/kudu rules/win32/apps.json (MIT) — data conversion"
+        ]
+      },
+      "paths": [
+        {
+          "path": "${APPDATA}/Microsoft/Teams/Cache",
+          "minAgeDays": 1
+        }
+      ],
+      "skipIfRunning": [
+        "ms-teams.exe",
+        "Teams.exe"
+      ]
+    },
+    {
+      "id": "clean.app.slack",
+      "category": "cleaning",
+      "group": "Мессенджеры",
+      "title": "Slack — кэши и логи",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "Пути и семантика из каталога Kudu (MIT); политика: minAgeDays добавлен нами, свежие файлы всегда защищены",
+        "verifiedAt": "2026-11-21",
+        "references": [
+          "github.com/adventdevinc/kudu rules/win32/apps.json (MIT) — data conversion"
+        ]
+      },
+      "paths": [
+        {
+          "path": "${APPDATA}/Slack/Cache/Cache_Data",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${APPDATA}/Slack/Code Cache",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${APPDATA}/Slack/GPUCache",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${APPDATA}/Slack/logs",
+          "minAgeDays": 7
+        }
+      ],
+      "skipIfRunning": [
+        "slack.exe"
+      ]
+    },
+    {
+      "id": "clean.app.zoom",
+      "category": "cleaning",
+      "group": "Мессенджеры",
+      "title": "Zoom — кэши и логи",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "Пути и семантика из каталога Kudu (MIT); политика: minAgeDays добавлен нами, свежие файлы всегда защищены",
+        "verifiedAt": "2026-11-21",
+        "references": [
+          "github.com/adventdevinc/kudu rules/win32/apps.json (MIT) — data conversion"
+        ]
+      },
+      "paths": [
+        {
+          "path": "${APPDATA}/Zoom/data/Cache",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${APPDATA}/Zoom/data/GPUCache",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${APPDATA}/Zoom/data/logs",
+          "minAgeDays": 7
+        },
+        {
+          "path": "${APPDATA}/Zoom/logs",
+          "minAgeDays": 7
+        }
+      ],
+      "skipIfRunning": [
+        "Zoom.exe"
+      ]
+    },
+    {
+      "id": "clean.app.telegram",
+      "category": "cleaning",
+      "group": "Мессенджеры",
+      "title": "Telegram Desktop — кэш медиа и emoji",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "Подтверждённые подкаталоги кэша по исходникам tdesktop (storage_account.cpp: cachePath/cacheBigFilePath и specific_win.cpp для UWP); исключён весь user_data (включая хранилище WebView мини-приложений); minAgeDays=1",
+        "verifiedAt": "2026-12-18",
+        "references": [
+          "github.com/telegramdesktop/tdesktop/blob/dev/Telegram/SourceFiles/storage/storage_account.cpp",
+          "github.com/telegramdesktop/tdesktop/blob/dev/Telegram/SourceFiles/platform/win/specific_win.cpp"
+        ]
+      },
+      "paths": [
+        {
+          "path": "${APPDATA}/Telegram Desktop/tdata/user_data/cache",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${APPDATA}/Telegram Desktop/tdata/user_data/media_cache",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${APPDATA}/Telegram Desktop/tdata/emoji",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${LOCALAPPDATA}/Packages/TelegramMessengerLLP.TelegramDesktop_t4vj0pshhgkwm/LocalCache/Roaming/Telegram Desktop UWP/tdata/user_data/cache",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${LOCALAPPDATA}/Packages/TelegramMessengerLLP.TelegramDesktop_t4vj0pshhgkwm/LocalCache/Roaming/Telegram Desktop UWP/tdata/user_data/media_cache",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${LOCALAPPDATA}/Packages/TelegramMessengerLLP.TelegramDesktop_t4vj0pshhgkwm/LocalCache/Roaming/Telegram Desktop UWP/tdata/emoji",
+          "minAgeDays": 1
+        }
+      ],
+      "skipIfRunning": [
+        "Telegram.exe"
+      ]
+    },
+    {
+      "id": "clean.app.vscode",
+      "category": "cleaning",
+      "group": "Разработка",
+      "title": "VS Code — кэши и логи",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "Пути и семантика из каталога Kudu (MIT); политика: minAgeDays добавлен нами, свежие файлы всегда защищены",
+        "verifiedAt": "2026-11-21",
+        "references": [
+          "github.com/adventdevinc/kudu rules/win32/apps.json (MIT) — data conversion"
+        ]
+      },
+      "paths": [
+        {
+          "path": "${APPDATA}/Code/Cache/Cache_Data",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${APPDATA}/Code/Code Cache",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${APPDATA}/Code/GPUCache",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${APPDATA}/Code/CachedData",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${APPDATA}/Code/CachedExtensions",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${APPDATA}/Code/CachedExtensionVSIXs",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${APPDATA}/Code/logs",
+          "minAgeDays": 7
+        }
+      ],
+      "skipIfRunning": [
+        "Code.exe"
+      ]
+    },
+    {
+      "id": "clean.app.spotify",
+      "category": "cleaning",
+      "group": "Медиа и графика",
+      "title": "Spotify — офлайн-кэш и хранилище",
+      "risk": "high",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "Пути и семантика из каталога Kudu (MIT); политика: minAgeDays добавлен нами, свежие файлы всегда защищены; Риск high: затрагивает офлайн-треки и локальное хранилище Spotify.",
+        "verifiedAt": "2026-11-21",
+        "references": [
+          "github.com/adventdevinc/kudu rules/win32/apps.json (MIT) — data conversion"
+        ]
+      },
+      "paths": [
+        {
+          "path": "${LOCALAPPDATA}/Spotify/Storage",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${LOCALAPPDATA}/Spotify/Data",
+          "minAgeDays": 1
+        }
+      ],
+      "skipIfRunning": [
+        "Spotify.exe"
+      ]
+    },
+    {
+      "id": "clean.app.obs",
+      "category": "cleaning",
+      "group": "Медиа и графика",
+      "title": "OBS Studio — логи и профайлер",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "Пути и семантика из каталога Kudu (MIT); политика: minAgeDays добавлен нами, свежие файлы всегда защищены",
+        "verifiedAt": "2026-11-21",
+        "references": [
+          "github.com/adventdevinc/kudu rules/win32/apps.json (MIT) — data conversion"
+        ]
+      },
+      "paths": [
+        {
+          "path": "${APPDATA}/obs-studio/logs",
+          "minAgeDays": 7
+        },
+        {
+          "path": "${APPDATA}/obs-studio/profiler_data",
+          "minAgeDays": 1
+        }
+      ],
+      "skipIfRunning": [
+        "obs64.exe"
+      ]
+    },
+    {
+      "id": "clean.app.adobe",
+      "category": "cleaning",
+      "group": "Медиа и графика",
+      "title": "Adobe — кэши CEF и медиа-кэш",
+      "risk": "medium",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "Пути и семантика из каталога Kudu (MIT); политика: minAgeDays добавлен нами, свежие файлы всегда защищены; Риск medium: удаление Media Cache Adobe вызывает долгую перегенерацию пиков и кэша проектов.",
+        "verifiedAt": "2026-11-21",
+        "references": [
+          "github.com/adventdevinc/kudu rules/win32/apps.json (MIT) — data conversion"
+        ]
+      },
+      "paths": [
+        {
+          "path": "${LOCALAPPDATA}/Adobe/AcroCef/Cache",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${APPDATA}/Adobe/Common/Media Cache Files",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${APPDATA}/Adobe/Common/Media Cache",
+          "minAgeDays": 1
+        }
+      ]
+    },
+    {
+      "id": "clean.app.npm",
+      "category": "cleaning",
+      "group": "Разработка",
+      "title": "npm — кэш пакетов",
+      "risk": "medium",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "Пути и семантика из каталога Kudu (MIT); политика: minAgeDays добавлен нами, свежие файлы всегда защищены; Риск medium: перекачка кэша пакетов npm требует трафика и времени.",
+        "verifiedAt": "2026-11-21",
+        "references": [
+          "github.com/adventdevinc/kudu rules/win32/apps.json (MIT) — data conversion"
+        ]
+      },
+      "paths": [
+        {
+          "path": "${LOCALAPPDATA}/npm-cache",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${APPDATA}/npm-cache",
+          "minAgeDays": 1
+        }
+      ]
+    },
+    {
+      "id": "clean.app.yarn",
+      "category": "cleaning",
+      "group": "Разработка",
+      "title": "Yarn — кэш пакетов",
+      "risk": "medium",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "Пути и семантика из каталога Kudu (MIT); политика: minAgeDays добавлен нами, свежие файлы всегда защищены; Риск medium: перекачка кэша пакетов Yarn требует трафика и времени.",
+        "verifiedAt": "2026-11-21",
+        "references": [
+          "github.com/adventdevinc/kudu rules/win32/apps.json (MIT) — data conversion"
+        ]
+      },
+      "paths": [
+        {
+          "path": "${LOCALAPPDATA}/Yarn/Cache",
+          "minAgeDays": 1
+        }
+      ]
+    },
+    {
+      "id": "clean.app.pnpm",
+      "category": "cleaning",
+      "group": "Разработка",
+      "title": "pnpm — хранилище и кэш",
+      "risk": "medium",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "Пути и семантика из каталога Kudu (MIT); политика: minAgeDays добавлен нами, свежие файлы всегда защищены; Риск medium: удаление хранилища pnpm нарушает офлайн-установку и требует перекачки.",
+        "verifiedAt": "2026-11-21",
+        "references": [
+          "github.com/adventdevinc/kudu rules/win32/apps.json (MIT) — data conversion"
+        ]
+      },
+      "paths": [
+        {
+          "path": "${LOCALAPPDATA}/pnpm/store",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${LOCALAPPDATA}/pnpm-cache",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${LOCALAPPDATA}/pnpm-store",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${HOME}/.pnpm-store",
+          "minAgeDays": 1
+        }
+      ]
+    },
+    {
+      "id": "clean.app.bun",
+      "category": "cleaning",
+      "group": "Разработка",
+      "title": "Bun — кэш установок",
+      "risk": "medium",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "Пути и семантика из каталога Kudu (MIT); политика: minAgeDays добавлен нами, свежие файлы всегда защищены; Риск medium: перекачка кэша установок Bun требует трафика и времени.",
+        "verifiedAt": "2026-11-21",
+        "references": [
+          "github.com/adventdevinc/kudu rules/win32/apps.json (MIT) — data conversion"
+        ]
+      },
+      "paths": [
+        {
+          "path": "${HOME}/.bun/install/cache",
+          "minAgeDays": 1
+        }
+      ]
+    },
+    {
+      "id": "clean.app.pip",
+      "category": "cleaning",
+      "group": "Разработка",
+      "title": "pip — кэш пакетов",
+      "risk": "medium",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "Пути и семантика из каталога Kudu (MIT); политика: minAgeDays добавлен нами, свежие файлы всегда защищены; Риск medium: перекачка кэша пакетов pip требует трафика и времени.",
+        "verifiedAt": "2026-11-21",
+        "references": [
+          "github.com/adventdevinc/kudu rules/win32/apps.json (MIT) — data conversion"
+        ]
+      },
+      "paths": [
+        {
+          "path": "${LOCALAPPDATA}/pip/Cache",
+          "minAgeDays": 1
+        }
+      ]
+    },
+    {
+      "id": "clean.app.pipenv",
+      "category": "cleaning",
+      "group": "Разработка",
+      "title": "pipenv — кэш",
+      "risk": "medium",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "Пути и семантика из каталога Kudu (MIT); политика: minAgeDays добавлен нами, свежие файлы всегда защищены; Риск medium: перекачка кэша pipenv требует трафика и времени.",
+        "verifiedAt": "2026-11-21",
+        "references": [
+          "github.com/adventdevinc/kudu rules/win32/apps.json (MIT) — data conversion"
+        ]
+      },
+      "paths": [
+        {
+          "path": "${LOCALAPPDATA}/pipenv/pipenv/Cache",
+          "minAgeDays": 1
+        }
+      ]
+    },
+    {
+      "id": "clean.app.nuget",
+      "category": "cleaning",
+      "group": "Разработка",
+      "title": "NuGet — кэши",
+      "risk": "medium",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "Пути и семантика из каталога Kudu (MIT); политика: minAgeDays добавлен нами, свежие файлы всегда защищены; Риск medium: перекачка кэша пакетов NuGet нарушает офлайн-сборки и требует трафика.",
+        "verifiedAt": "2026-11-21",
+        "references": [
+          "github.com/adventdevinc/kudu rules/win32/apps.json (MIT) — data conversion"
+        ]
+      },
+      "paths": [
+        {
+          "path": "${LOCALAPPDATA}/NuGet/v3-cache",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${LOCALAPPDATA}/NuGet/plugins-cache",
+          "minAgeDays": 1
+        }
+      ]
+    },
+    {
+      "id": "clean.app.sccache",
+      "category": "cleaning",
+      "group": "Разработка",
+      "title": "sccache — кэш компиляции",
+      "risk": "medium",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "Пути и семантика из каталога Kudu (MIT); политика: minAgeDays добавлен нами, свежие файлы всегда защищены; Риск medium: удаление кэша компиляции sccache замедляет последующие сборки.",
+        "verifiedAt": "2026-11-21",
+        "references": [
+          "github.com/adventdevinc/kudu rules/win32/apps.json (MIT) — data conversion"
+        ]
+      },
+      "paths": [
+        {
+          "path": "${LOCALAPPDATA}/Mozilla/sccache/cache",
+          "minAgeDays": 1
+        }
+      ]
+    },
+    {
+      "id": "clean.app.cargo",
+      "category": "cleaning",
+      "group": "Разработка",
+      "title": "Cargo — кэши реестра и checkouts",
+      "risk": "medium",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "Пути и семантика из каталога Kudu (MIT); политика: minAgeDays добавлен нами, свежие файлы всегда защищены; Риск medium: удаление реестра и checkouts Cargo ломает офлайн-сборку Rust и требует перекачки.",
+        "verifiedAt": "2026-11-21",
+        "references": [
+          "github.com/adventdevinc/kudu rules/win32/apps.json (MIT) — data conversion"
+        ]
+      },
+      "paths": [
+        {
+          "path": "${HOME}/.cargo/registry/cache",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${HOME}/.cargo/registry/src",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${HOME}/.cargo/git/checkouts",
+          "minAgeDays": 1
+        }
+      ]
+    },
+    {
+      "id": "clean.app.go",
+      "category": "cleaning",
+      "group": "Разработка",
+      "title": "Go — кэш модулей",
+      "risk": "medium",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "Пути и семантика из каталога Kudu (MIT); политика: minAgeDays добавлен нами, свежие файлы всегда защищены; Риск medium: удаление кэша модулей Go требует повторной загрузки зависимостей.",
+        "verifiedAt": "2026-11-21",
+        "references": [
+          "github.com/adventdevinc/kudu rules/win32/apps.json (MIT) — data conversion"
+        ]
+      },
+      "paths": [
+        {
+          "path": "${HOME}/go/pkg/mod/cache",
+          "minAgeDays": 1
+        }
+      ]
+    },
+    {
+      "id": "clean.app.gradle",
+      "category": "cleaning",
+      "group": "Разработка",
+      "title": "Gradle — кэши и daemon",
+      "risk": "medium",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "Пути и семантика из каталога Kudu (MIT); политика: minAgeDays добавлен нами, свежие файлы всегда защищены; Риск medium: удаление кэшей Gradle требует долгой перекачки и пересборки.",
+        "verifiedAt": "2026-11-21",
+        "references": [
+          "github.com/adventdevinc/kudu rules/win32/apps.json (MIT) — data conversion"
+        ]
+      },
+      "paths": [
+        {
+          "path": "${HOME}/.gradle/caches",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${HOME}/.gradle/daemon",
+          "minAgeDays": 1
+        }
+      ]
+    },
+    {
+      "id": "clean.app.composer",
+      "category": "cleaning",
+      "group": "Разработка",
+      "title": "Composer — кэш",
+      "risk": "medium",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "Пути и семантика из каталога Kudu (MIT); политика: minAgeDays добавлен нами, свежие файлы всегда защищены; Риск medium: перекачка кэша пакетов Composer требует трафика и времени.",
+        "verifiedAt": "2026-11-21",
+        "references": [
+          "github.com/adventdevinc/kudu rules/win32/apps.json (MIT) — data conversion"
+        ]
+      },
+      "paths": [
+        {
+          "path": "${LOCALAPPDATA}/Composer/cache",
+          "minAgeDays": 1
+        }
+      ]
+    },
+    {
+      "id": "clean.app.docker",
+      "category": "cleaning",
+      "group": "Разработка",
+      "title": "Docker Desktop — кэши и логи",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "Пути и семантика из каталога Kudu (MIT); политика: minAgeDays добавлен нами, свежие файлы всегда защищены",
+        "verifiedAt": "2026-11-21",
+        "references": [
+          "github.com/adventdevinc/kudu rules/win32/apps.json (MIT) — data conversion"
+        ]
+      },
+      "paths": [
+        {
+          "path": "${APPDATA}/Docker Desktop/cache",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${APPDATA}/Docker Desktop/Code Cache",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${APPDATA}/Docker Desktop/GPUCache",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${LOCALAPPDATA}/Docker/log/host",
+          "minAgeDays": 7
+        },
+        {
+          "path": "${LOCALAPPDATA}/Docker/log/vm",
+          "minAgeDays": 7
+        }
+      ],
+      "skipIfRunning": [
+        "Docker Desktop.exe"
+      ]
+    },
+    {
+      "id": "clean.app.cursor",
+      "category": "cleaning",
+      "group": "Разработка",
+      "title": "Cursor — кэши и логи",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "Пути и семантика из каталога Kudu (MIT); политика: minAgeDays добавлен нами, свежие файлы всегда защищены",
+        "verifiedAt": "2026-11-21",
+        "references": [
+          "github.com/adventdevinc/kudu rules/win32/apps.json (MIT) — data conversion"
+        ]
+      },
+      "paths": [
+        {
+          "path": "${APPDATA}/Cursor/Cache/Cache_Data",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${APPDATA}/Cursor/Code Cache",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${APPDATA}/Cursor/GPUCache",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${APPDATA}/Cursor/CachedData",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${APPDATA}/Cursor/CachedExtensions",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${APPDATA}/Cursor/logs",
+          "minAgeDays": 7
+        }
+      ],
+      "skipIfRunning": [
+        "Cursor.exe"
+      ]
+    },
+    {
+      "id": "clean.app.signal",
+      "category": "cleaning",
+      "group": "Мессенджеры",
+      "title": "Signal — кэш",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "Пути и семантика из каталога Kudu (MIT); политика: minAgeDays добавлен нами, свежие файлы всегда защищены",
+        "verifiedAt": "2026-11-21",
+        "references": [
+          "github.com/adventdevinc/kudu rules/win32/apps.json (MIT) — data conversion"
+        ]
+      },
+      "paths": [
+        {
+          "path": "${APPDATA}/Signal/Cache/Cache_Data",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${APPDATA}/Signal/GPUCache",
+          "minAgeDays": 1
+        }
+      ],
+      "skipIfRunning": [
+        "Signal.exe"
+      ]
+    },
+    {
+      "id": "clean.app.postman",
+      "category": "cleaning",
+      "group": "Разработка",
+      "title": "Postman — кэш",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "Пути и семантика из каталога Kudu (MIT); политика: minAgeDays добавлен нами, свежие файлы всегда защищены",
+        "verifiedAt": "2026-11-21",
+        "references": [
+          "github.com/adventdevinc/kudu rules/win32/apps.json (MIT) — data conversion"
+        ]
+      },
+      "paths": [
+        {
+          "path": "${APPDATA}/Postman/Cache/Cache_Data",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${APPDATA}/Postman/GPUCache",
+          "minAgeDays": 1
+        }
+      ],
+      "skipIfRunning": [
+        "Postman.exe"
+      ]
+    },
+    {
+      "id": "clean.app.figma",
+      "category": "cleaning",
+      "group": "Разработка",
+      "title": "Figma — кэш",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "Пути и семантика из каталога Kudu (MIT); политика: minAgeDays добавлен нами, свежие файлы всегда защищены",
+        "verifiedAt": "2026-11-21",
+        "references": [
+          "github.com/adventdevinc/kudu rules/win32/apps.json (MIT) — data conversion"
+        ]
+      },
+      "paths": [
+        {
+          "path": "${APPDATA}/Figma/Cache/Cache_Data",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${APPDATA}/Figma/GPUCache",
+          "minAgeDays": 1
+        }
+      ],
+      "skipIfRunning": [
+        "Figma.exe"
+      ]
+    },
+    {
+      "id": "clean.app.github-desktop",
+      "category": "cleaning",
+      "group": "Разработка",
+      "title": "GitHub Desktop — кэш",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "Пути и семантика из каталога Kudu (MIT); политика: minAgeDays добавлен нами, свежие файлы всегда защищены",
+        "verifiedAt": "2026-11-21",
+        "references": [
+          "github.com/adventdevinc/kudu rules/win32/apps.json (MIT) — data conversion"
+        ]
+      },
+      "paths": [
+        {
+          "path": "${APPDATA}/GitHub Desktop/Cache/Cache_Data",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${APPDATA}/GitHub Desktop/GPUCache",
+          "minAgeDays": 1
+        }
+      ],
+      "skipIfRunning": [
+        "GitHubDesktop.exe"
+      ]
+    },
+    {
+      "id": "clean.app.vlc",
+      "category": "cleaning",
+      "group": "Медиа и графика",
+      "title": "VLC — кэш обложек",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "Пути и семантика из каталога Kudu (MIT); политика: minAgeDays добавлен нами, свежие файлы всегда защищены",
+        "verifiedAt": "2026-11-21",
+        "references": [
+          "github.com/adventdevinc/kudu rules/win32/apps.json (MIT) — data conversion"
+        ]
+      },
+      "paths": [
+        {
+          "path": "${APPDATA}/vlc/art_cache",
+          "minAgeDays": 1
+        }
+      ],
+      "skipIfRunning": [
+        "vlc.exe"
+      ]
+    },
+    {
+      "id": "clean.app.teamviewer",
+      "category": "cleaning",
+      "group": "Медиа и графика",
+      "title": "TeamViewer — логи",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "Пути и семантика из каталога Kudu (MIT); политика: minAgeDays добавлен нами, свежие файлы всегда защищены",
+        "verifiedAt": "2026-11-21",
+        "references": [
+          "github.com/adventdevinc/kudu rules/win32/apps.json (MIT) — data conversion"
+        ]
+      },
+      "paths": [
+        {
+          "path": "${APPDATA}/TeamViewer/Logs",
+          "minAgeDays": 7
+        }
+      ],
+      "skipIfRunning": [
+        "TeamViewer.exe"
+      ]
+    },
+    {
+      "id": "clean.app.google-earth",
+      "category": "cleaning",
+      "group": "Медиа и графика",
+      "title": "Google Earth — кэш",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "Пути и семантика из каталога Kudu (MIT); политика: minAgeDays добавлен нами, свежие файлы всегда защищены",
+        "verifiedAt": "2026-11-21",
+        "references": [
+          "github.com/adventdevinc/kudu rules/win32/apps.json (MIT) — data conversion"
+        ]
+      },
+      "paths": [
+        {
+          "path": "${LOCALAPPDATA}/Google/GoogleEarth/Cache",
+          "minAgeDays": 1
+        }
+      ],
+      "skipIfRunning": [
+        "googleearth.exe"
+      ]
+    },
+    {
+      "id": "clean.app.inkscape",
+      "category": "cleaning",
+      "group": "Медиа и графика",
+      "title": "Inkscape — кэш",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "Пути и семантика из каталога Kudu (MIT); политика: minAgeDays добавлен нами, свежие файлы всегда защищены",
+        "verifiedAt": "2026-11-21",
+        "references": [
+          "github.com/adventdevinc/kudu rules/win32/apps.json (MIT) — data conversion"
+        ]
+      },
+      "paths": [
+        {
+          "path": "${LOCALAPPDATA}/inkscape/cache",
+          "minAgeDays": 1
+        }
+      ],
+      "skipIfRunning": [
+        "inkscape.exe"
+      ]
+    },
+    {
+      "id": "clean.app.krita",
+      "category": "cleaning",
+      "group": "Медиа и графика",
+      "title": "Krita — кэш",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "Пути и семантика из каталога Kudu (MIT); политика: minAgeDays добавлен нами, свежие файлы всегда защищены",
+        "verifiedAt": "2026-11-21",
+        "references": [
+          "github.com/adventdevinc/kudu rules/win32/apps.json (MIT) — data conversion"
+        ]
+      },
+      "paths": [
+        {
+          "path": "${LOCALAPPDATA}/krita/cache",
+          "minAgeDays": 1
+        }
+      ],
+      "skipIfRunning": [
+        "krita.exe"
+      ]
+    },
+    {
+      "id": "clean.app.filezilla",
+      "category": "cleaning",
+      "group": "Медиа и графика",
+      "title": "FileZilla — кэш",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "Пути и семантика из каталога Kudu (MIT); политика: minAgeDays добавлен нами, свежие файлы всегда защищены",
+        "verifiedAt": "2026-11-21",
+        "references": [
+          "github.com/adventdevinc/kudu rules/win32/apps.json (MIT) — data conversion"
+        ]
+      },
+      "paths": [
+        {
+          "path": "${APPDATA}/FileZilla/cache",
+          "minAgeDays": 1
+        }
+      ],
+      "skipIfRunning": [
+        "filezilla.exe"
+      ]
+    },
+    {
+      "id": "clean.app.unity",
+      "category": "cleaning",
+      "group": "Разработка",
+      "title": "Unity — кэш",
+      "risk": "medium",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "Пути и семантика из каталога Kudu (MIT); политика: minAgeDays добавлен нами, свежие файлы всегда защищены; Риск medium: удаление кэша Unity замедляет открытие и пересборку проектов.",
+        "verifiedAt": "2026-11-21",
+        "references": [
+          "github.com/adventdevinc/kudu rules/win32/apps.json (MIT) — data conversion"
+        ]
+      },
+      "paths": [
+        {
+          "path": "${LOCALAPPDATA}/Unity/cache",
+          "minAgeDays": 1
+        }
+      ],
+      "skipIfRunning": [
+        "Unity.exe"
+      ]
+    },
+    {
+      "id": "clean.app.notion",
+      "category": "cleaning",
+      "group": "Мессенджеры",
+      "title": "Notion — кэши и логи",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "Пути и семантика из каталога Kudu (MIT); политика: minAgeDays добавлен нами, свежие файлы всегда защищены",
+        "verifiedAt": "2026-11-21",
+        "references": [
+          "github.com/adventdevinc/kudu rules/win32/apps.json (MIT) — data conversion"
+        ]
+      },
+      "paths": [
+        {
+          "path": "${APPDATA}/Notion/Cache/Cache_Data",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${APPDATA}/Notion/Code Cache",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${APPDATA}/Notion/GPUCache",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${APPDATA}/Notion/logs",
+          "minAgeDays": 7
+        },
+        {
+          "path": "${APPDATA}/Notion/Partitions/notion/Cache/Cache_Data",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${APPDATA}/Notion/Partitions/notion/Code Cache",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${APPDATA}/Notion/Partitions/notion/GPUCache",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${APPDATA}/Notion/Partitions/notion/DawnCache",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${APPDATA}/Notion/Partitions/notion/DawnGraphiteCache",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${APPDATA}/Notion/Partitions/notion/DawnWebGPUCache",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${APPDATA}/Notion/Partitions/notion/Shared Dictionary/cache",
+          "minAgeDays": 1
+        }
+      ],
+      "skipIfRunning": [
+        "Notion.exe"
+      ]
+    },
+    {
+      "id": "clean.app.obsidian",
+      "category": "cleaning",
+      "group": "Мессенджеры",
+      "title": "Obsidian — кэши",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "Пути и семантика из каталога Kudu (MIT); политика: minAgeDays добавлен нами, свежие файлы всегда защищены",
+        "verifiedAt": "2026-11-21",
+        "references": [
+          "github.com/adventdevinc/kudu rules/win32/apps.json (MIT) — data conversion"
+        ]
+      },
+      "paths": [
+        {
+          "path": "${APPDATA}/obsidian/Cache/Cache_Data",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${APPDATA}/obsidian/Code Cache",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${APPDATA}/obsidian/GPUCache",
+          "minAgeDays": 1
+        }
+      ],
+      "skipIfRunning": [
+        "Obsidian.exe"
+      ]
+    },
+    {
+      "id": "clean.app.whatsapp",
+      "category": "cleaning",
+      "group": "Мессенджеры",
+      "title": "WhatsApp — кэши",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "Пути и семантика из каталога Kudu (MIT); политика: minAgeDays добавлен нами, свежие файлы всегда защищены",
+        "verifiedAt": "2026-11-21",
+        "references": [
+          "github.com/adventdevinc/kudu rules/win32/apps.json (MIT) — data conversion"
+        ]
+      },
+      "paths": [
+        {
+          "path": "${APPDATA}/WhatsApp/Cache/Cache_Data",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${APPDATA}/WhatsApp/Code Cache",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${APPDATA}/WhatsApp/GPUCache",
+          "minAgeDays": 1
+        }
+      ],
+      "skipIfRunning": [
+        "WhatsApp.exe"
+      ]
+    },
+    {
+      "id": "clean.app.bitwarden",
+      "category": "cleaning",
+      "group": "Мессенджеры",
+      "title": "Bitwarden — кэши",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "Пути и семантика из каталога Kudu (MIT); политика: minAgeDays добавлен нами, свежие файлы всегда защищены",
+        "verifiedAt": "2026-11-21",
+        "references": [
+          "github.com/adventdevinc/kudu rules/win32/apps.json (MIT) — data conversion"
+        ]
+      },
+      "paths": [
+        {
+          "path": "${APPDATA}/Bitwarden/Cache/Cache_Data",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${APPDATA}/Bitwarden/Code Cache",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${APPDATA}/Bitwarden/GPUCache",
+          "minAgeDays": 1
+        }
+      ],
+      "skipIfRunning": [
+        "Bitwarden.exe"
+      ]
+    },
+    {
+      "id": "clean.app.1password",
+      "category": "cleaning",
+      "group": "Мессенджеры",
+      "title": "1Password — кэши",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "Пути и семантика из каталога Kudu (MIT); политика: minAgeDays добавлен нами, свежие файлы всегда защищены",
+        "verifiedAt": "2026-11-21",
+        "references": [
+          "github.com/adventdevinc/kudu rules/win32/apps.json (MIT) — data conversion"
+        ]
+      },
+      "paths": [
+        {
+          "path": "${APPDATA}/1Password/Cache/Cache_Data",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${APPDATA}/1Password/Code Cache",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${APPDATA}/1Password/GPUCache",
+          "minAgeDays": 1
+        }
+      ],
+      "skipIfRunning": [
+        "1Password.exe"
+      ]
+    },
+    {
+      "id": "clean.app.claude",
+      "category": "cleaning",
+      "group": "AI-приложения",
+      "title": "Claude Desktop — кэши",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "Пути и семантика из каталога Kudu (MIT); политика: minAgeDays добавлен нами, свежие файлы всегда защищены",
+        "verifiedAt": "2026-11-21",
+        "references": [
+          "github.com/adventdevinc/kudu rules/win32/apps.json (MIT) — data conversion"
+        ]
+      },
+      "paths": [
+        {
+          "path": "${APPDATA}/Claude/Cache/Cache_Data",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${APPDATA}/Claude/Code Cache",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${APPDATA}/Claude/GPUCache",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${APPDATA}/Claude/DawnGraphiteCache",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${APPDATA}/Claude/DawnWebGPUCache",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${APPDATA}/Claude/Shared Dictionary/cache",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${LOCALAPPDATA}/Packages/Claude_pzs8sxrjxfjjc/LocalCache/Roaming/Claude/Cache/Cache_Data",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${LOCALAPPDATA}/Packages/Claude_pzs8sxrjxfjjc/LocalCache/Roaming/Claude/Code Cache",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${LOCALAPPDATA}/Packages/Claude_pzs8sxrjxfjjc/LocalCache/Roaming/Claude/GPUCache",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${LOCALAPPDATA}/Packages/Claude_pzs8sxrjxfjjc/LocalCache/Roaming/Claude/DawnGraphiteCache",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${LOCALAPPDATA}/Packages/Claude_pzs8sxrjxfjjc/LocalCache/Roaming/Claude/DawnWebGPUCache",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${LOCALAPPDATA}/Packages/Claude_pzs8sxrjxfjjc/LocalCache/Roaming/Claude/Shared Dictionary/cache",
+          "minAgeDays": 1
+        }
+      ],
+      "skipIfRunning": [
+        "Claude.exe"
+      ]
+    },
+    {
+      "id": "clean.app.chatgpt-desktop-cache",
+      "category": "cleaning",
+      "group": "AI-приложения",
+      "title": "ChatGPT Desktop — кэши",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "Пути и семантика из каталога Kudu (MIT); политика: minAgeDays добавлен нами, свежие файлы всегда защищены",
+        "verifiedAt": "2026-11-21",
+        "references": [
+          "github.com/adventdevinc/kudu rules/win32/apps.json (MIT) — data conversion"
+        ]
+      },
+      "paths": [
+        {
+          "path": "${LOCALAPPDATA}/Packages/OpenAI.ChatGPT-Desktop_2p2nqsd0c76g0/LocalCache/Roaming/ChatGPT/Cache/Cache_Data",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${LOCALAPPDATA}/Packages/OpenAI.ChatGPT-Desktop_2p2nqsd0c76g0/LocalCache/Roaming/ChatGPT/Code Cache",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${LOCALAPPDATA}/Packages/OpenAI.ChatGPT-Desktop_2p2nqsd0c76g0/LocalCache/Roaming/ChatGPT/GPUCache",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${LOCALAPPDATA}/Packages/OpenAI.ChatGPT-Desktop_2p2nqsd0c76g0/LocalCache/Roaming/ChatGPT/DawnGraphiteCache",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${LOCALAPPDATA}/Packages/OpenAI.ChatGPT-Desktop_2p2nqsd0c76g0/LocalCache/Roaming/ChatGPT/DawnWebGPUCache",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${LOCALAPPDATA}/Packages/OpenAI.ChatGPT-Desktop_2p2nqsd0c76g0/LocalCache/Roaming/ChatGPT/Shared Dictionary/cache",
+          "minAgeDays": 1
+        }
+      ],
+      "skipIfRunning": [
+        "ChatGPT.exe"
+      ]
+    },
+    {
+      "id": "clean.app.sublime-text",
+      "category": "cleaning",
+      "group": "Разработка",
+      "title": "Sublime Text — кэш",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "Пути и семантика из каталога Kudu (MIT); политика: minAgeDays добавлен нами, свежие файлы всегда защищены",
+        "verifiedAt": "2026-11-21",
+        "references": [
+          "github.com/adventdevinc/kudu rules/win32/apps.json (MIT) — data conversion"
+        ]
+      },
+      "paths": [
+        {
+          "path": "${LOCALAPPDATA}/Sublime Text/Cache",
+          "minAgeDays": 1
+        }
+      ],
+      "skipIfRunning": [
+        "sublime_text.exe"
+      ]
+    },
+    {
+      "id": "clean.app.termius",
+      "category": "cleaning",
+      "group": "Разработка",
+      "title": "Termius — кэш",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "Пути и семантика из каталога Kudu (MIT); политика: minAgeDays добавлен нами, свежие файлы всегда защищены",
+        "verifiedAt": "2026-11-21",
+        "references": [
+          "github.com/adventdevinc/kudu rules/win32/apps.json (MIT) — data conversion"
+        ]
+      },
+      "paths": [
+        {
+          "path": "${APPDATA}/Termius/Cache/Cache_Data",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${APPDATA}/Termius/Code Cache",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${APPDATA}/Termius/GPUCache",
+          "minAgeDays": 1
+        }
+      ],
+      "skipIfRunning": [
+        "Termius.exe"
+      ]
+    },
+    {
+      "id": "clean.app.node-gyp",
+      "category": "cleaning",
+      "group": "Разработка",
+      "title": "node-gyp — кэш",
+      "risk": "medium",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "Пути и семантика из каталога Kudu (MIT); политика: minAgeDays добавлен нами, свежие файлы всегда защищены; Риск medium: перекачка заголовков и кэша node-gyp требует трафика и времени.",
+        "verifiedAt": "2026-11-21",
+        "references": [
+          "github.com/adventdevinc/kudu rules/win32/apps.json (MIT) — data conversion"
+        ]
+      },
+      "paths": [
+        {
+          "path": "${LOCALAPPDATA}/node-gyp/Cache",
+          "minAgeDays": 1
+        }
+      ]
+    },
+    {
+      "id": "clean.app.electron-builder",
+      "category": "cleaning",
+      "group": "Разработка",
+      "title": "electron-builder — кэш",
+      "risk": "medium",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "Пути и семантика из каталога Kudu (MIT); политика: minAgeDays добавлен нами, свежие файлы всегда защищены; Риск medium: перекачка бинарных артефактов electron-builder требует большого трафика.",
+        "verifiedAt": "2026-11-21",
+        "references": [
+          "github.com/adventdevinc/kudu rules/win32/apps.json (MIT) — data conversion"
+        ]
+      },
+      "paths": [
+        {
+          "path": "${LOCALAPPDATA}/electron-builder/Cache",
+          "minAgeDays": 1
+        }
+      ]
+    },
+    {
+      "id": "clean.app.electron",
+      "category": "cleaning",
+      "group": "Разработка",
+      "title": "Electron — кэш сборок",
+      "risk": "medium",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "Пути и семантика из каталога Kudu (MIT); политика: minAgeDays добавлен нами, свежие файлы всегда защищены; Риск medium: перекачка бинарных сборок Electron требует большого трафика.",
+        "verifiedAt": "2026-11-21",
+        "references": [
+          "github.com/adventdevinc/kudu rules/win32/apps.json (MIT) — data conversion"
+        ]
+      },
+      "paths": [
+        {
+          "path": "${LOCALAPPDATA}/electron/Cache",
+          "minAgeDays": 1
+        }
+      ]
+    },
+    {
+      "id": "clean.app.ffmpeg-static",
+      "category": "cleaning",
+      "group": "Разработка",
+      "title": "ffmpeg-static — кэш",
+      "risk": "medium",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "Пути и семантика из каталога Kudu (MIT); политика: minAgeDays добавлен нами, свежие файлы всегда защищены; Риск medium: перекачка бинарников ffmpeg-static требует заметного трафика.",
+        "verifiedAt": "2026-11-21",
+        "references": [
+          "github.com/adventdevinc/kudu rules/win32/apps.json (MIT) — data conversion"
+        ]
+      },
+      "paths": [
+        {
+          "path": "${LOCALAPPDATA}/ffmpeg-static-nodejs/Cache",
+          "minAgeDays": 1
+        }
+      ]
+    },
+    {
+      "id": "clean.system.user-temp",
+      "category": "cleaning",
+      "group": "Системное обслуживание",
+      "title": "Временные файлы пользователя (%LOCALAPPDATA%\\Temp)",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "Цели перенесены из модуля System Optimization 2.1.3 (проверены живыми прогонами 2.x)",
+        "verifiedAt": "2026-11-21",
+        "references": [
+          "WinControl-v2.1.3/Modules_Sources/System_Optimization.ps1:147-207"
+        ]
+      },
+      "paths": [
+        {
+          "path": "${LOCALAPPDATA}/Temp",
+          "minAgeDays": 1
+        }
+      ]
+    },
+    {
+      "id": "clean.system.windows-temp",
+      "category": "cleaning",
+      "group": "Системное обслуживание",
+      "title": "Временные файлы Windows (\\Windows\\Temp)",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": true,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "Цели перенесены из модуля System Optimization 2.1.3 (проверены живыми прогонами 2.x)",
+        "verifiedAt": "2026-11-21",
+        "references": [
+          "WinControl-v2.1.3/Modules_Sources/System_Optimization.ps1:147-207"
+        ]
+      },
+      "paths": [
+        {
+          "path": "${WINDIR}/Temp",
+          "minAgeDays": 1
+        }
+      ]
+    },
+    {
+      "id": "clean.system.system-temp",
+      "category": "cleaning",
+      "group": "Системное обслуживание",
+      "title": "Системный Temp учётной записи SYSTEM (\\Windows\\SystemTemp)",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": true,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "Системный каталог временных файлов службы SYSTEM в Windows 11 (Kudu v3.16 system.json); minAgeDays=1 защищает активные сессии",
+        "verifiedAt": "2026-12-17",
+        "references": [
+          "https://github.com/AdventDevInc/kudu/blob/main/rules/win32/system.json"
+        ]
+      },
+      "paths": [
+        {
+          "path": "${WINDIR}/SystemTemp",
+          "minAgeDays": 1
+        }
+      ]
+    },
+    {
+      "id": "clean.system.wu-cache",
+      "category": "cleaning",
+      "group": "Системное обслуживание",
+      "title": "Кэш Центра обновлений (\\Windows\\SoftwareDistribution\\Download)",
+      "risk": "medium",
+      "defaultSelected": false,
+      "requiresAdmin": true,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "Цели перенесены из модуля System Optimization 2.1.3 (проверены живыми прогонами 2.x). Аудит S13: minAgeDays=1 - Центр обновлений трогает свои файлы во время загрузки, поэтому свежие (моложе суток) части активного обновления не удаляются; установленные обновления хранятся в другом месте и не затрагиваются; Риск medium: удаление кэша Windows Update требует повторной загрузки обновлений.",
+        "verifiedAt": "2026-11-21",
+        "references": [
+          "WinControl-v2.1.3/Modules_Sources/System_Optimization.ps1:147-207"
+        ]
+      },
+      "paths": [
+        {
+          "path": "${WINDIR}/SoftwareDistribution/Download",
+          "minAgeDays": 1
+        }
+      ]
+    },
+    {
+      "id": "clean.system.do-cache",
+      "category": "cleaning",
+      "group": "Системное обслуживание",
+      "title": "Кэш Delivery Optimization",
+      "risk": "medium",
+      "defaultSelected": false,
+      "requiresAdmin": true,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "Цели перенесены из модуля System Optimization 2.1.3 (проверены живыми прогонами 2.x). Аудит S13: minAgeDays=1 - Delivery Optimization пишет куски активной раздачи постоянно, поэтому свежие (моложе суток) куски не удаляются; удалить более старые безопасно, Windows перекачает при необходимости; Риск medium: удаление кэша Delivery Optimization требует повторной загрузки обновлений.",
+        "verifiedAt": "2026-11-21",
+        "references": [
+          "WinControl-v2.1.3/Modules_Sources/System_Optimization.ps1:147-207"
+        ]
+      },
+      "paths": [
+        {
+          "path": "${WINDIR}/ServiceProfiles/NetworkService/AppData/Local/Microsoft/Windows/DeliveryOptimization/Cache",
+          "minAgeDays": 1
+        }
+      ]
+    },
+    {
+      "id": "clean.system.crashdumps",
+      "category": "cleaning",
+      "group": "Системное обслуживание",
+      "title": "Дампы памяти приложений (CrashDumps)",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "Цели перенесены из модуля System Optimization 2.1.3 (проверены живыми прогонами 2.x)",
+        "verifiedAt": "2026-11-21",
+        "references": [
+          "WinControl-v2.1.3/Modules_Sources/System_Optimization.ps1:147-207"
+        ]
+      },
+      "paths": [
+        {
+          "path": "${LOCALAPPDATA}/CrashDumps",
+          "minAgeDays": 7
+        }
+      ]
+    },
+    {
+      "id": "clean.system.d3dscache",
+      "category": "cleaning",
+      "group": "Системное обслуживание",
+      "title": "Кэш Direct3D (D3DSCache)",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "Цели перенесены из модуля System Optimization 2.1.3 (проверены живыми прогонами 2.x)",
+        "verifiedAt": "2026-11-21",
+        "references": [
+          "WinControl-v2.1.3/Modules_Sources/System_Optimization.ps1:147-207"
+        ]
+      },
+      "paths": [
+        {
+          "path": "${LOCALAPPDATA}/D3DSCache",
+          "minAgeDays": 1
+        }
+      ]
+    },
+    {
+      "id": "clean.system.gpu-amd",
+      "category": "cleaning",
+      "group": "Системное обслуживание",
+      "title": "Шейдерные кэши AMD (DxCache, GLCache, VkCache)",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "Кэши скомпилированных шейдеров AMD (DxCache, GLCache, VkCache); дополнено по Kudu v3.16 gpu-cache.json, безопасно пересоздаются играми",
+        "verifiedAt": "2026-12-17",
+        "references": [
+          "WinControl-v2.1.3/Modules_Sources/System_Optimization.ps1:147-207",
+          "https://github.com/AdventDevInc/kudu/blob/main/rules/win32/gpu-cache.json"
+        ]
+      },
+      "paths": [
+        {
+          "path": "${LOCALAPPDATA}/AMD/DxCache",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${LOCALAPPDATA}/AMD/GLCache",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${LOCALAPPDATA}/AMD/VkCache",
+          "minAgeDays": 1
+        }
+      ]
+    },
+    {
+      "id": "clean.system.gpu-nvidia",
+      "category": "cleaning",
+      "group": "Системное обслуживание",
+      "title": "Шейдерные и CUDA-кэши NVIDIA (GLCache, DXCache, ComputeCache)",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "Шейдерные и CUDA-кэши NVIDIA (GLCache, DXCache, PerDriverVersion, ComputeCache); дополнено по Kudu v3.16 gpu-cache.json, безопасно пересоздаются драйвером",
+        "verifiedAt": "2026-12-17",
+        "references": [
+          "WinControl-v2.1.3/Modules_Sources/System_Optimization.ps1:147-207",
+          "https://github.com/AdventDevInc/kudu/blob/main/rules/win32/gpu-cache.json"
+        ]
+      },
+      "paths": [
+        {
+          "path": "${LOCALAPPDATA}/NVIDIA/GLCache",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${LOCALAPPDATA}/NVIDIA/DXCache",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${HOME}/AppData/LocalLow/NVIDIA/DXCache",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${HOME}/AppData/LocalLow/NVIDIA/PerDriverVersion/DXCache",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${APPDATA}/NVIDIA/ComputeCache",
+          "minAgeDays": 1
+        }
+      ]
+    },
+    {
+      "id": "clean.system.gpu-intel",
+      "category": "cleaning",
+      "group": "Системное обслуживание",
+      "title": "Шейдерный кэш Intel (ShaderCache)",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "Скомпилированный шейдерный кэш Intel GPU (Kudu v3.16 gpu-cache.json); пересоздаётся по требованию с minAgeDays=1",
+        "verifiedAt": "2026-12-17",
+        "references": [
+          "https://github.com/AdventDevInc/kudu/blob/main/rules/win32/gpu-cache.json"
+        ]
+      },
+      "paths": [
+        {
+          "path": "${LOCALAPPDATA}/Intel/ShaderCache",
+          "minAgeDays": 1
+        }
+      ]
+    },
+    {
+      "id": "clean.system.recent-docs",
+      "category": "cleaning",
+      "group": "Системное обслуживание",
+      "title": "Список последних документов (Recent)",
+      "risk": "high",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "Цели перенесены из модуля System Optimization 2.1.3 (проверены живыми прогонами 2.x); Риск high: удаляет историю последних документов пользователя (приватность/удобство).",
+        "verifiedAt": "2026-11-21",
+        "references": [
+          "WinControl-v2.1.3/Modules_Sources/System_Optimization.ps1:147-207"
+        ]
+      },
+      "paths": [
+        {
+          "path": "${APPDATA}/Microsoft/Windows/Recent",
+          "minAgeDays": 7
+        }
+      ]
+    },
+    {
+      "id": "clean.browser.chrome",
+      "category": "cleaning",
+      "group": "Браузеры",
+      "title": "Google Chrome — кэш страниц, скриптов и шейдеров (все профили)",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "Только одноразовые кэши (браузер пересоздаёт их сам); куки, история, пароли, сессии и хранилища сайтов не затрагиваются. minAgeDays=0 осознанно: записи кэша одноразовые и бесполезны после закрытия страницы, браузер пересоздаёт их по требованию; защита живого браузера — skipIfRunning. Структура профилей проверена на живой системе 22.11.2026 (Chrome 25 профилей, Edge, Яндекс, Brave, Firefox)",
+        "verifiedAt": "2026-11-22",
+        "references": [
+          "Chromium: chrome/common/chrome_paths (User Data layout), net/disk_cache",
+          "Firefox: profile cache2 / startupCache in LOCALAPPDATA"
+        ]
+      },
+      "paths": [
+        {
+          "path": "${LOCALAPPDATA}/Google/Chrome/User Data/*/Cache/Cache_Data",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${LOCALAPPDATA}/Google/Chrome/User Data/*/Code Cache",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${LOCALAPPDATA}/Google/Chrome/User Data/*/GPUCache",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${LOCALAPPDATA}/Google/Chrome/User Data/*/DawnWebGPUCache",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${LOCALAPPDATA}/Google/Chrome/User Data/*/DawnGraphiteCache",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${LOCALAPPDATA}/Google/Chrome/User Data/*/Shared Dictionary/cache",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${LOCALAPPDATA}/Google/Chrome/User Data/ShaderCache",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${LOCALAPPDATA}/Google/Chrome/User Data/GrShaderCache",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${LOCALAPPDATA}/Google/Chrome/User Data/GraphiteDawnCache",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${LOCALAPPDATA}/Google/Chrome/User Data/GPUPersistentCache",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${LOCALAPPDATA}/Google/Chrome/User Data/component_crx_cache",
+          "minAgeDays": 7
+        },
+        {
+          "path": "${LOCALAPPDATA}/Google/Chrome/User Data/extensions_crx_cache",
+          "minAgeDays": 7
+        }
+      ],
+      "skipIfRunning": [
+        "chrome.exe"
+      ]
+    },
+    {
+      "id": "clean.browser.edge",
+      "category": "cleaning",
+      "group": "Браузеры",
+      "title": "Microsoft Edge — кэш страниц, скриптов и шейдеров (все профили)",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "Только одноразовые кэши (браузер пересоздаёт их сам); куки, история, пароли, сессии и хранилища сайтов не затрагиваются. minAgeDays=0 осознанно: записи кэша одноразовые и бесполезны после закрытия страницы, браузер пересоздаёт их по требованию; защита живого браузера — skipIfRunning. Структура профилей проверена на живой системе 22.11.2026 (Chrome 25 профилей, Edge, Яндекс, Brave, Firefox)",
+        "verifiedAt": "2026-11-22",
+        "references": [
+          "Chromium: chrome/common/chrome_paths (User Data layout), net/disk_cache",
+          "Firefox: profile cache2 / startupCache in LOCALAPPDATA"
+        ]
+      },
+      "paths": [
+        {
+          "path": "${LOCALAPPDATA}/Microsoft/Edge/User Data/*/Cache/Cache_Data",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${LOCALAPPDATA}/Microsoft/Edge/User Data/*/Code Cache",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${LOCALAPPDATA}/Microsoft/Edge/User Data/*/GPUCache",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${LOCALAPPDATA}/Microsoft/Edge/User Data/*/DawnWebGPUCache",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${LOCALAPPDATA}/Microsoft/Edge/User Data/*/DawnGraphiteCache",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${LOCALAPPDATA}/Microsoft/Edge/User Data/*/Shared Dictionary/cache",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${LOCALAPPDATA}/Microsoft/Edge/User Data/ShaderCache",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${LOCALAPPDATA}/Microsoft/Edge/User Data/GrShaderCache",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${LOCALAPPDATA}/Microsoft/Edge/User Data/GraphiteDawnCache",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${LOCALAPPDATA}/Microsoft/Edge/User Data/GPUPersistentCache",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${LOCALAPPDATA}/Microsoft/Edge/User Data/component_crx_cache",
+          "minAgeDays": 7
+        },
+        {
+          "path": "${LOCALAPPDATA}/Microsoft/Edge/User Data/extensions_crx_cache",
+          "minAgeDays": 7
+        }
+      ],
+      "skipIfRunning": [
+        "msedge.exe"
+      ]
+    },
+    {
+      "id": "clean.browser.yandex",
+      "category": "cleaning",
+      "group": "Браузеры",
+      "title": "Яндекс Браузер — кэш страниц, скриптов и шейдеров (все профили)",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "Только одноразовые кэши (браузер пересоздаёт их сам); куки, история, пароли, сессии и хранилища сайтов не затрагиваются. minAgeDays=0 осознанно: записи кэша одноразовые и бесполезны после закрытия страницы, браузер пересоздаёт их по требованию; защита живого браузера — skipIfRunning. Структура профилей проверена на живой системе 22.11.2026 (Chrome 25 профилей, Edge, Яндекс, Brave, Firefox)",
+        "verifiedAt": "2026-11-22",
+        "references": [
+          "Chromium: chrome/common/chrome_paths (User Data layout), net/disk_cache",
+          "Firefox: profile cache2 / startupCache in LOCALAPPDATA"
+        ]
+      },
+      "paths": [
+        {
+          "path": "${LOCALAPPDATA}/Yandex/YandexBrowser/User Data/*/Cache/Cache_Data",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${LOCALAPPDATA}/Yandex/YandexBrowser/User Data/*/Code Cache",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${LOCALAPPDATA}/Yandex/YandexBrowser/User Data/*/GPUCache",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${LOCALAPPDATA}/Yandex/YandexBrowser/User Data/*/DawnWebGPUCache",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${LOCALAPPDATA}/Yandex/YandexBrowser/User Data/*/DawnGraphiteCache",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${LOCALAPPDATA}/Yandex/YandexBrowser/User Data/*/Shared Dictionary/cache",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${LOCALAPPDATA}/Yandex/YandexBrowser/User Data/ShaderCache",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${LOCALAPPDATA}/Yandex/YandexBrowser/User Data/GrShaderCache",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${LOCALAPPDATA}/Yandex/YandexBrowser/User Data/GraphiteDawnCache",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${LOCALAPPDATA}/Yandex/YandexBrowser/User Data/GPUPersistentCache",
+          "minAgeDays": 0
+        }
+      ],
+      "skipIfRunning": [
+        "browser.exe"
+      ]
+    },
+    {
+      "id": "clean.browser.brave",
+      "category": "cleaning",
+      "group": "Браузеры",
+      "title": "Brave — кэш страниц, скриптов и шейдеров (все профили)",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "Только одноразовые кэши (браузер пересоздаёт их сам); куки, история, пароли, сессии и хранилища сайтов не затрагиваются. minAgeDays=0 осознанно: записи кэша одноразовые и бесполезны после закрытия страницы, браузер пересоздаёт их по требованию; защита живого браузера — skipIfRunning. Структура профилей проверена на живой системе 22.11.2026 (Chrome 25 профилей, Edge, Яндекс, Brave, Firefox)",
+        "verifiedAt": "2026-11-22",
+        "references": [
+          "Chromium: chrome/common/chrome_paths (User Data layout), net/disk_cache",
+          "Firefox: profile cache2 / startupCache in LOCALAPPDATA"
+        ]
+      },
+      "paths": [
+        {
+          "path": "${LOCALAPPDATA}/BraveSoftware/Brave-Browser/User Data/*/Cache/Cache_Data",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${LOCALAPPDATA}/BraveSoftware/Brave-Browser/User Data/*/Code Cache",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${LOCALAPPDATA}/BraveSoftware/Brave-Browser/User Data/*/GPUCache",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${LOCALAPPDATA}/BraveSoftware/Brave-Browser/User Data/*/DawnWebGPUCache",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${LOCALAPPDATA}/BraveSoftware/Brave-Browser/User Data/*/DawnGraphiteCache",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${LOCALAPPDATA}/BraveSoftware/Brave-Browser/User Data/*/Shared Dictionary/cache",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${LOCALAPPDATA}/BraveSoftware/Brave-Browser/User Data/ShaderCache",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${LOCALAPPDATA}/BraveSoftware/Brave-Browser/User Data/GrShaderCache",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${LOCALAPPDATA}/BraveSoftware/Brave-Browser/User Data/GraphiteDawnCache",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${LOCALAPPDATA}/BraveSoftware/Brave-Browser/User Data/GPUPersistentCache",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${LOCALAPPDATA}/BraveSoftware/Brave-Browser/User Data/component_crx_cache",
+          "minAgeDays": 7
+        },
+        {
+          "path": "${LOCALAPPDATA}/BraveSoftware/Brave-Browser/User Data/extensions_crx_cache",
+          "minAgeDays": 7
+        }
+      ],
+      "skipIfRunning": [
+        "brave.exe"
+      ]
+    },
+    {
+      "id": "clean.browser.vivaldi",
+      "category": "cleaning",
+      "group": "Браузеры",
+      "title": "Vivaldi — кэш страниц, скриптов и шейдеров (все профили)",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "Только одноразовые кэши (браузер пересоздаёт их сам); куки, история, пароли, сессии и хранилища сайтов не затрагиваются. minAgeDays=0 осознанно: записи кэша одноразовые и бесполезны после закрытия страницы, браузер пересоздаёт их по требованию; защита живого браузера — skipIfRunning. Структура профилей проверена на живой системе 22.11.2026 (Chrome 25 профилей, Edge, Яндекс, Brave, Firefox)",
+        "verifiedAt": "2026-11-22",
+        "references": [
+          "Chromium: chrome/common/chrome_paths (User Data layout), net/disk_cache",
+          "Firefox: profile cache2 / startupCache in LOCALAPPDATA"
+        ]
+      },
+      "paths": [
+        {
+          "path": "${LOCALAPPDATA}/Vivaldi/User Data/*/Cache/Cache_Data",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${LOCALAPPDATA}/Vivaldi/User Data/*/Code Cache",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${LOCALAPPDATA}/Vivaldi/User Data/*/GPUCache",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${LOCALAPPDATA}/Vivaldi/User Data/*/DawnWebGPUCache",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${LOCALAPPDATA}/Vivaldi/User Data/*/DawnGraphiteCache",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${LOCALAPPDATA}/Vivaldi/User Data/*/Shared Dictionary/cache",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${LOCALAPPDATA}/Vivaldi/User Data/ShaderCache",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${LOCALAPPDATA}/Vivaldi/User Data/GrShaderCache",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${LOCALAPPDATA}/Vivaldi/User Data/GraphiteDawnCache",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${LOCALAPPDATA}/Vivaldi/User Data/GPUPersistentCache",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${LOCALAPPDATA}/Vivaldi/User Data/component_crx_cache",
+          "minAgeDays": 7
+        },
+        {
+          "path": "${LOCALAPPDATA}/Vivaldi/User Data/extensions_crx_cache",
+          "minAgeDays": 7
+        }
+      ],
+      "skipIfRunning": [
+        "vivaldi.exe"
+      ]
+    },
+    {
+      "id": "clean.browser.opera",
+      "category": "cleaning",
+      "group": "Браузеры",
+      "title": "Opera — кэш страниц и скриптов",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "Только одноразовые кэши (браузер пересоздаёт их сам); куки, история, пароли, сессии и хранилища сайтов не затрагиваются. minAgeDays=0 осознанно: записи кэша одноразовые и бесполезны после закрытия страницы, браузер пересоздаёт их по требованию; защита живого браузера — skipIfRunning. Структура профилей проверена на живой системе 22.11.2026 (Chrome 25 профилей, Edge, Яндекс, Brave, Firefox)",
+        "verifiedAt": "2026-11-22",
+        "references": [
+          "Chromium: chrome/common/chrome_paths (User Data layout), net/disk_cache",
+          "Firefox: profile cache2 / startupCache in LOCALAPPDATA"
+        ]
+      },
+      "paths": [
+        {
+          "path": "${LOCALAPPDATA}/Opera Software/Opera Stable/Cache/Cache_Data",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${LOCALAPPDATA}/Opera Software/Opera Stable/Default/Cache/Cache_Data",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${APPDATA}/Opera Software/Opera Stable/Code Cache",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${APPDATA}/Opera Software/Opera Stable/Default/Code Cache",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${APPDATA}/Opera Software/Opera Stable/GPUCache",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${APPDATA}/Opera Software/Opera Stable/DawnWebGPUCache",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${APPDATA}/Opera Software/Opera Stable/DawnGraphiteCache",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${APPDATA}/Opera Software/Opera Stable/Shared Dictionary/cache",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${APPDATA}/Opera Software/Opera Stable/ShaderCache",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${APPDATA}/Opera Software/Opera Stable/GrShaderCache",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${APPDATA}/Opera Software/Opera Stable/GraphiteDawnCache",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${APPDATA}/Opera Software/Opera Stable/GPUPersistentCache",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${APPDATA}/Opera Software/Opera Stable/component_crx_cache",
+          "minAgeDays": 7
+        },
+        {
+          "path": "${APPDATA}/Opera Software/Opera Stable/extensions_crx_cache",
+          "minAgeDays": 7
+        }
+      ],
+      "skipIfRunning": [
+        "opera.exe"
+      ]
+    },
+    {
+      "id": "clean.browser.firefox",
+      "category": "cleaning",
+      "group": "Браузеры",
+      "title": "Mozilla Firefox — кэш страниц и стартовый кэш (все профили)",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "Только одноразовые кэши (браузер пересоздаёт их сам); куки, история, пароли, сессии и хранилища сайтов не затрагиваются. minAgeDays=0 осознанно: записи кэша одноразовые и бесполезны после закрытия страницы, браузер пересоздаёт их по требованию; защита живого браузера — skipIfRunning. Структура профилей проверена на живой системе 22.11.2026 (Chrome 25 профилей, Edge, Яндекс, Brave, Firefox)",
+        "verifiedAt": "2026-11-22",
+        "references": [
+          "Chromium: chrome/common/chrome_paths (User Data layout), net/disk_cache",
+          "Firefox: profile cache2 / startupCache in LOCALAPPDATA"
+        ]
+      },
+      "paths": [
+        {
+          "path": "${LOCALAPPDATA}/Mozilla/Firefox/Profiles/*/cache2",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${LOCALAPPDATA}/Mozilla/Firefox/Profiles/*/startupCache",
+          "minAgeDays": 0
+        }
+      ],
+      "skipIfRunning": [
+        "firefox.exe"
+      ]
+    },
+    {
+      "id": "clean.browser.opera-gx",
+      "category": "cleaning",
+      "group": "Браузеры",
+      "title": "Opera GX — кэш страниц, скриптов и шейдеров",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "Только одноразовые кэши Opera GX (куки, история, пароли и сессии не затрагиваются; minAgeDays=0 с защитой skipIfRunning=opera.exe по каталогу Kudu v3.16)",
+        "verifiedAt": "2026-12-17",
+        "references": [
+          "https://github.com/AdventDevInc/kudu/blob/main/rules/win32/browsers.json"
+        ]
+      },
+      "paths": [
+        {
+          "path": "${LOCALAPPDATA}/Opera Software/Opera GX Stable/Cache/Cache_Data",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${LOCALAPPDATA}/Opera Software/Opera GX Stable/Default/Cache/Cache_Data",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${APPDATA}/Opera Software/Opera GX Stable/Code Cache",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${APPDATA}/Opera Software/Opera GX Stable/GPUCache",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${APPDATA}/Opera Software/Opera GX Stable/DawnWebGPUCache",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${APPDATA}/Opera Software/Opera GX Stable/DawnGraphiteCache",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${APPDATA}/Opera Software/Opera GX Stable/Shared Dictionary/cache",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${APPDATA}/Opera Software/Opera GX Stable/ShaderCache",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${APPDATA}/Opera Software/Opera GX Stable/GrShaderCache",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${APPDATA}/Opera Software/Opera GX Stable/GraphiteDawnCache",
+          "minAgeDays": 0
+        }
+      ],
+      "skipIfRunning": [
+        "opera.exe"
+      ]
+    },
+    {
+      "id": "clean.browser.arc",
+      "category": "cleaning",
+      "group": "Браузеры",
+      "title": "Arc — кэш страниц, скриптов и шейдеров (все профили)",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "Только одноразовые кэши Chromium-браузера Arc (куки, история и сессии не затрагиваются; minAgeDays=0 с защитой skipIfRunning=Arc.exe по Kudu v3.16)",
+        "verifiedAt": "2026-12-17",
+        "references": [
+          "https://github.com/AdventDevInc/kudu/blob/main/rules/win32/browsers.json"
+        ]
+      },
+      "paths": [
+        {
+          "path": "${LOCALAPPDATA}/Arc/User Data/*/Cache/Cache_Data",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${LOCALAPPDATA}/Arc/User Data/*/Code Cache",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${LOCALAPPDATA}/Arc/User Data/*/GPUCache",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${LOCALAPPDATA}/Arc/User Data/*/DawnWebGPUCache",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${LOCALAPPDATA}/Arc/User Data/*/DawnGraphiteCache",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${LOCALAPPDATA}/Arc/User Data/ShaderCache",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${LOCALAPPDATA}/Arc/User Data/GrShaderCache",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${LOCALAPPDATA}/Arc/User Data/GraphiteDawnCache",
+          "minAgeDays": 0
+        }
+      ],
+      "skipIfRunning": [
+        "Arc.exe"
+      ]
+    },
+    {
+      "id": "clean.browser.firefox-forks",
+      "category": "cleaning",
+      "group": "Браузеры",
+      "title": "LibreWolf / Waterfox / Floorp / Zen — кэш профилей",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "Только одноразовые каталоги cache2 и startupCache форков Firefox (куки, пароли и сессии не затрагиваются; minAgeDays=0 с skipIfRunning по Kudu v3.16)",
+        "verifiedAt": "2026-12-17",
+        "references": [
+          "https://github.com/AdventDevInc/kudu/blob/main/rules/win32/browsers.json"
+        ]
+      },
+      "paths": [
+        {
+          "path": "${LOCALAPPDATA}/LibreWolf/Profiles/*/cache2",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${LOCALAPPDATA}/LibreWolf/Profiles/*/startupCache",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${LOCALAPPDATA}/Waterfox/Profiles/*/cache2",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${LOCALAPPDATA}/Waterfox/Profiles/*/startupCache",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${LOCALAPPDATA}/Floorp/Profiles/*/cache2",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${LOCALAPPDATA}/Floorp/Profiles/*/startupCache",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${LOCALAPPDATA}/Zen/Profiles/*/cache2",
+          "minAgeDays": 0
+        },
+        {
+          "path": "${LOCALAPPDATA}/Zen/Profiles/*/startupCache",
+          "minAgeDays": 0
+        }
+      ],
+      "skipIfRunning": [
+        "librewolf.exe",
+        "waterfox.exe",
+        "floorp.exe",
+        "zen.exe"
+      ]
+    },
+    {
+      "id": "clean.games.steam",
+      "category": "cleaning",
+      "group": "Игровые лаунчеры",
+      "title": "Steam — кэш браузера, HTTP-кэш и логи",
+      "risk": "medium",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "Кэш CEF (htmlcache), HTTP-кэш и логи Steam (установленные игры и сохранения не затрагиваются; защита skipIfRunning; htmlcache может содержать веб-сессию/cookies, а Program Files (x86) может требовать прав администратора)",
+        "verifiedAt": "2026-12-20",
+        "references": [
+          "https://help.steampowered.com/"
+        ]
+      },
+      "paths": [
+        {
+          "path": "${LOCALAPPDATA}/Steam/htmlcache",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${PROGRAMFILES_X86}/Steam/appcache/httpcache",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${PROGRAMFILES_X86}/Steam/logs",
+          "minAgeDays": 7
+        }
+      ],
+      "skipIfRunning": [
+        "steam.exe",
+        "steamwebhelper.exe"
+      ]
+    },
+    {
+      "id": "clean.games.epic",
+      "category": "cleaning",
+      "group": "Игровые лаунчеры",
+      "title": "Epic Games Launcher — веб-кэш и логи",
+      "risk": "medium",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "Веб-кэш CEF (webcache*) и логи Epic Games Launcher (игры не затрагиваются; защита skipIfRunning; корневой webcache может содержать веб-сессию/cookies)",
+        "verifiedAt": "2026-12-20",
+        "references": [
+          "https://www.epicgames.com/help/"
+        ]
+      },
+      "paths": [
+        {
+          "path": "${LOCALAPPDATA}/EpicGamesLauncher/Saved/webcache",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${LOCALAPPDATA}/EpicGamesLauncher/Saved/webcache_4147",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${LOCALAPPDATA}/EpicGamesLauncher/Saved/webcache_4430",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${LOCALAPPDATA}/EpicGamesLauncher/Saved/Logs",
+          "minAgeDays": 7
+        }
+      ],
+      "skipIfRunning": [
+        "EpicGamesLauncher.exe"
+      ]
+    },
+    {
+      "id": "clean.games.battlenet",
+      "category": "cleaning",
+      "group": "Игровые лаунчеры",
+      "title": "Battle.net — кэш браузера и логи",
+      "risk": "medium",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "Кэш браузера CEF (BrowserCache) и логи клиента Battle.net (игры не затрагиваются; защита skipIfRunning; BrowserCache может содержать веб-сессию/cookies, а ProgramData может требовать прав администратора)",
+        "verifiedAt": "2026-12-20",
+        "references": [
+          "https://support.blizzard.com/"
+        ]
+      },
+      "paths": [
+        {
+          "path": "${LOCALAPPDATA}/Battle.net/BrowserCache",
+          "minAgeDays": 1
+        },
+        {
+          "path": "${LOCALAPPDATA}/Battle.net/Logs",
+          "minAgeDays": 7
+        },
+        {
+          "path": "${PROGRAMDATA}/Battle.net/Agent/Logs",
+          "minAgeDays": 7
+        }
+      ],
+      "skipIfRunning": [
+        "Battle.net.exe",
+        "Agent.exe"
+      ]
+    },
+    {
+      "id": "clean.games.riot",
+      "category": "cleaning",
+      "group": "Игровые лаунчеры",
+      "title": "Riot Client — логи клиента",
+      "risk": "low",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "Только диагностические логи Riot Client (игры и аккаунты не затрагиваются; защита skipIfRunning)",
+        "verifiedAt": "2026-12-20",
+        "references": [
+          "https://support.riotgames.com/"
+        ]
+      },
+      "paths": [
+        {
+          "path": "${LOCALAPPDATA}/Riot Games/Riot Client/Logs",
+          "minAgeDays": 7
+        },
+        {
+          "path": "${LOCALAPPDATA}/Riot Games/Riot Client/Data/Logs",
+          "minAgeDays": 7
+        }
+      ],
+      "skipIfRunning": [
+        "RiotClientServices.exe"
+      ]
+    },
+    {
+      "id": "clean.app.uv",
+      "category": "cleaning",
+      "group": "Разработка",
+      "title": "uv — кэш Python-пакетов",
+      "risk": "medium",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "Пересобираемый кэш пакетов uv; проекты и виртуальные окружения не затрагиваются, но повторная установка потребует сети",
+        "verifiedAt": "2026-12-20",
+        "references": [
+          "https://docs.astral.sh/uv/concepts/cache/"
+        ]
+      },
+      "paths": [
+        {
+          "path": "${LOCALAPPDATA}/uv/cache",
+          "minAgeDays": 1
+        }
+      ],
+      "skipIfRunning": [
+        "uv.exe"
+      ]
+    },
+    {
+      "id": "clean.games.gog",
+      "category": "cleaning",
+      "group": "Игровые лаунчеры",
+      "title": "GOG Galaxy — веб-кэш и логи",
+      "risk": "medium",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "Веб-кэш CEF (webcache) и логи клиента GOG Galaxy (установленные игры и сохранения не затрагиваются; защита skipIfRunning; webcache может содержать веб-сессию/cookies, а ProgramData может требовать прав администратора)",
+        "verifiedAt": "2026-12-20",
+        "references": [
+          "https://support.gog.com/"
+        ]
+      },
+      "paths": [
+        {
+          "path": "${PROGRAMDATA}/GOG.com/Galaxy/logs",
+          "minAgeDays": 7
+        },
+        {
+          "path": "${LOCALAPPDATA}/GOG.com/Galaxy/webcache",
+          "minAgeDays": 1
+        }
+      ],
+      "skipIfRunning": [
+        "GalaxyClient.exe"
+      ]
+    },
+    {
+      "id": "clean.app.poetry",
+      "category": "cleaning",
+      "group": "Разработка",
+      "title": "Poetry — кэш Python-пакетов",
+      "risk": "medium",
+      "defaultSelected": false,
+      "requiresAdmin": false,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "Пересобираемый кэш пакетов Poetry; проекты и виртуальные окружения не затрагиваются, но повторная установка потребует сети",
+        "verifiedAt": "2026-12-20",
+        "references": [
+          "https://python-poetry.org/docs/configuration/#cache-dir"
+        ]
+      },
+      "paths": [
+        {
+          "path": "${LOCALAPPDATA}/pypoetry/Cache",
+          "minAgeDays": 1
+        }
+      ],
+      "skipIfRunning": [
+        "poetry.exe"
+      ]
+    }
+  ]
+}

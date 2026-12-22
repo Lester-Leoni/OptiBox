@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>Wc.Core</RootNamespace>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="11.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Wc.Tests" />
+  </ItemGroup>
+
+  <!-- Catalogs are compiled into the binary: the elevated agent never reads JSON
+       from a user-writable folder (portable/USB use), and UI and agent always see
+       the same catalog. Source of truth stays in ..\..\catalog (validated by build.ps1). -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\catalog\privacy.json" LogicalName="catalog.privacy.json" />
+    <EmbeddedResource Include="..\..\catalog\cleaning.json" LogicalName="catalog.cleaning.json" />
+    <EmbeddedResource Include="..\..\catalog\apps.json" LogicalName="catalog.apps.json" />
+    <!-- P2-1: display names overlay. Russian stays in the catalogs (source language); this
+         file only translates what the user reads. Validated by build.ps1 like the catalogs. -->
+    <EmbeddedResource Include="..\..\catalog\i18n\en.json" LogicalName="catalog.i18n.en.json" />
+  </ItemGroup>
+
+</Project>

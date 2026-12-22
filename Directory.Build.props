@@ -1,0 +1,10 @@
+<Project>
+  <!-- Single source of truth for the product version: VERSION.txt next to this file.
+       Every project (core, agent, app, tests) inherits it, so file properties, the
+       window title and the diagnostics page can never disagree (audit P0-6). -->
+  <PropertyGroup>
+    <WcVersion Condition="'$(WcVersion)' == ''">$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)VERSION.txt').Trim())</WcVersion>
+    <Version>$(WcVersion)</Version>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+  </PropertyGroup>
+</Project>

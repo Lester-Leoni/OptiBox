@@ -1,0 +1,25 @@
+name: Feature request
+description: Suggest a focused improvement to OptiBox
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or goal
+      description: What concrete Windows maintenance problem does this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed approach
+      description: How should it work with preview, honest receipts, and reversibility?
+    validations:
+      required: true
+  - type: checkboxes
+    id: alignment
+    attributes:
+      label: Scope check
+      options:
+        - label: Does not require always-on admin privileges, telemetry, or cloud services
+        - label: Reversible where applicable (or clearly justified if read-only/disposable)

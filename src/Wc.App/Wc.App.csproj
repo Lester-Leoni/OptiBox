@@ -1,0 +1,55 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
+    <MicrosoftManagementDeployment-FactoryLinkage>none</MicrosoftManagementDeployment-FactoryLinkage>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <MicrosoftManagementDeployment-OutputWinMD>false</MicrosoftManagementDeployment-OutputWinMD>
+    <WinGetRuntime Condition="'$(RuntimeIdentifier)' != ''">$(RuntimeIdentifier)</WinGetRuntime>
+    <WinGetRuntime Condition="'$(WinGetRuntime)' == ''">win-x64</WinGetRuntime>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>Wc.App</RootNamespace>
+    <AssemblyName>OptiBox</AssemblyName>
+    <Product>OptiBox</Product>
+    <AssemblyTitle>OptiBox</AssemblyTitle>
+    <Description>OptiBox — transparent Windows maintenance, cleaning, and privacy utility</Description>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <ApplicationIcon>OptiBox.ico</ApplicationIcon>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Wc.Core\Wc.Core.csproj" />
+    <PackageReference Include="Microsoft.WindowsPackageManager.ComInterop" Version="1.29.380" />
+    <PackageReference Include="Microsoft.WindowsPackageManager.InProcCom" Version="1.29.380"
+                      GeneratePathProperty="true" IncludeAssets="none" NoWarn="NU1701" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The projected factory uses the namespace filename, as in the Microsoft WinGet InProc sample. -->
+    <Content Include="$(PkgMicrosoft_WindowsPackageManager_InProcCom)\runtimes\$(WinGetRuntime)\native\Microsoft.Management.Deployment.InProc.dll"
+             Link="Microsoft.Management.Deployment.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(PkgMicrosoft_WindowsPackageManager_InProcCom)\runtimes\$(WinGetRuntime)\native\WindowsPackageManager.dll"
+             Link="WindowsPackageManager.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(PkgMicrosoft_WindowsPackageManager_InProcCom)\NOTICE.txt"
+             Link="WinGet-NOTICES.txt" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- alpha15: the tests assert the DPI-scaled glyph metrics of WcCheckBox. -->
+    <InternalsVisibleTo Include="Wc.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Section icons live inside the exe: the USB distribution is ONE file. -->
+    <EmbeddedResource Include="OptiBox.ico" LogicalName="assets.OptiBox.ico" />
+    <EmbeddedResource Include="Assets\*.ico" LogicalName="assets.%(Filename)%(Extension)" />
+  </ItemGroup>
+
+</Project>
