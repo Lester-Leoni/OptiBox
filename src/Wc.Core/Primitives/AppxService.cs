@@ -189,7 +189,7 @@ public sealed class AppxService
             var matches = PackageManager.FindPackagesForUser("")
                 .Where(p => string.Equals(p.Id.Name, packageName, StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
             if (deprovision || matches.Length != 1 || matches[0].Id.FullName != expectedFullName ||
-                !Applications.AppInventory.Eligible(matches[0], Applications.AppInventory.AllowedPackages()))
+                !Applications.AppInventory.EligibleUserPackage(matches[0]))
             {
                 var refused = new Change(ChangeKind.Refused, target,
                     Loc.Tr("Цель удаления не подтверждена. Обновите список приложений."), null);

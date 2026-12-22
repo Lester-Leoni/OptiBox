@@ -176,4 +176,39 @@ internal static class PackageUpdates
     }
 
     internal static PackageResult Cancelled() => new(false, false, Loc.Tr("Операция отменена."), Cancelled: true);
+
+    internal static async Task<PackageResult?> TryUninstallAsync(string title, string version)
+    {
+        if (string.IsNullOrWhiteSpace(title)) return null;
+        try
+        {
+            var manager = new PackageManager();
+            var candidates = Installed(manager)
+                .Where(p => string.Equals(p.Name?.Trim(), title.Trim(), StringComparison.CurrentCultureIgnoreCase))
+                .ToArray();
+            if (candidates.Length > 1 && !string.IsNullOrWhiteSpace(version))
+            {
+                candidates = candidates
+                    .Where(p => string.Equals(p.InstalledVersion?.Version?.Trim(), version.Trim(), StringComparison.OrdinalIgnoreCase))
+                    .ToArray();
+            }
+            if (candidates.Length != 1) return null;
+            var target = candidates[0];
+            var options = new UninstallOptions
+            {
+                PackageUninstallMode = PackageUninstallMode.Interactive,
+            };
+            var result = await manager.UninstallPackageAsync(target, options);
+            bool reboot = result.RebootRequired;
+            if (result.Status == UninstallResultStatus.Ok)
+                return new(true, reboot, Loc.Tr("Удалено через WinGet."));
+            if (result.ExtendedErrorCode?.HResult is unchecked((int)0x800704C7) or unchecked((int)0x80004004))
+                return Cancelled() with { RestartRequired = reboot };
+            return new(false, reboot, Loc.Tr($"WinGet: {result.Status}, код 0x{result.ExtendedErrorCode?.HResult ?? 0:X8}."));
+        }
+        catch (Exception e) when (e is not (OutOfMemoryException or AccessViolationException or StackOverflowException))
+        {
+            return null;
+        }
+    }
 }

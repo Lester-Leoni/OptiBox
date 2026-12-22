@@ -28,6 +28,7 @@ public sealed partial class MainForm
         private readonly Button _mark = MakeAction(Loc.Tr("Отметить пакет"), false);
         private readonly Button _apply = MakeAction(Loc.Tr("Удалить отмеченные…"), false, WcIconKind.RecycleBin);
         private readonly Button _settings = MakeAction(Loc.Tr("Перейти в параметры…"), false);
+        private readonly Button _removeSystem = MakeAction(Loc.Tr("Удалить системное…"), false, WcIconKind.Warning);
         private readonly Button _check = MakeAction(Loc.Tr("Проверить итог"), false, WcIconKind.Search);
         private readonly TextBox _details = UiTheme.StyleLog(new TextBox { AccessibleName = Loc.Tr("Сведения о приложении и итоги") });
         private readonly DataGridView _grid = new()
@@ -63,7 +64,7 @@ public sealed partial class MainForm
             Dock = DockStyle.Fill;
             BackColor = UiTheme.Bg;
             var (layout, body) = MakePage(Loc.Tr("Приложения"),
-                Loc.Tr("Win32 и MSI — через параметры Windows. Только проверенные пакеты из каталога можно отметить для удаления из своей учётной записи."));
+                Loc.Tr("Отметьте галочкой безопасные приложения из магазина и обычные программы. Системные компоненты удаляются только отдельно с предупреждением."));
             Controls.Add(body);
             layout.RowStyles[3].Height = 116;
             var data = new TableLayoutPanel { RowCount = 4, ColumnCount = 1, BackColor = UiTheme.Bg };
@@ -127,7 +128,7 @@ public sealed partial class MainForm
             {
                 if (e.ColumnIndex != 0 || (uint)e.RowIndex >= (uint)_shown.Length) return;
                 var item = _shown[e.RowIndex];
-                WcGridHelper.PaintCheckCell(_grid, e, item.Route == AppRoute.StoreRemoval, _marked.Contains(item));
+                WcGridHelper.PaintCheckCell(_grid, e, item.Markable, _marked.Contains(item));
             };
             _grid.CellMouseClick += (_, e) =>
             {
@@ -147,7 +148,7 @@ public sealed partial class MainForm
             _grid.SizeChanged += (_, _) => QueueIcons();
             _details.Font = UiTheme.Body;
             _details.WordWrap = true;
-            AddToTlp(layout, MakeButtonRow(_mark, _apply, _settings, _check), 2);
+            AddToTlp(layout, MakeButtonRow(_mark, _apply, _settings, _removeSystem, _check), 2);
             AddToTlp(layout, _details, 3);
             _search.SearchChanged += (_, _) => Filter();
             _origin.SelectedIndexChanged += (_, _) => Filter();
@@ -155,6 +156,7 @@ public sealed partial class MainForm
             _scan.Click += async (_, _) => await LoadAsync(false);
             _stop.Click += (_, _) => Stop();
             _settings.Click += async (_, _) => await HandOffAsync();
+            _removeSystem.Click += async (_, _) => await RemoveSystemAsync();
             _check.Click += async (_, _) => await LoadAsync(true);
             _mark.Click += (_, _) => Toggle();
             _apply.Click += (_, _) => ApplyMarked();
@@ -180,8 +182,9 @@ public sealed partial class MainForm
         private string Route(AppRecord item) => item.Route switch
         {
             AppRoute.Protected => AppInventorySensitive(item) ? Loc.Tr("Системный компонент") : Loc.Tr("Только просмотр"),
-            AppRoute.WindowsSettings => Loc.Tr("Параметры Windows"),
-            _ => _marked.Contains(item) ? Loc.Tr("Отмечено к удалению") : Loc.Tr("Безопасно · каталог")
+            AppRoute.WindowsSettings => _marked.Contains(item) ? Loc.Tr("Отмечено к удалению")
+                : item.Type == AppType.Msi ? Loc.Tr("MSI · можно отметить") : Loc.Tr("Win32 · можно отметить"),
+            _ => _marked.Contains(item) ? Loc.Tr("Отмечено к удалению") : Loc.Tr("Store · можно отметить")
         };
 
         private void Column(string title, int weight, int min) => _grid.Columns.Add(new DataGridViewTextBoxColumn
@@ -271,7 +274,7 @@ public sealed partial class MainForm
                 && (_origin.SelectedIndex switch
                 {
                     1 => a.Type == AppType.Desktop, 2 => a.Type == AppType.Msi,
-                    3 => !a.Desktop, 4 => a.Route == AppRoute.StoreRemoval, _ => true
+                    3 => !a.Desktop, 4 => a.Markable, _ => true
                 })).ToArray();
             SortShown();
             _grid.RowCount = _shown.Length;
@@ -306,8 +309,8 @@ public sealed partial class MainForm
             {
                 int cmp = _sortColumn switch
                 {
-                    0 => (_marked.Contains(a) ? 2 : a.Route == AppRoute.StoreRemoval ? 1 : 0)
-                        .CompareTo(_marked.Contains(b) ? 2 : b.Route == AppRoute.StoreRemoval ? 1 : 0),
+                    0 => (_marked.Contains(a) ? 2 : a.Markable ? 1 : 0)
+                        .CompareTo(_marked.Contains(b) ? 2 : b.Markable ? 1 : 0),
                     3 => string.Compare(a.Publisher, b.Publisher, StringComparison.CurrentCultureIgnoreCase),
                     4 => WcGridHelper.CompareVersions(a.Version, b.Version),
                     5 => (a.EstimatedBytes ?? -1L).CompareTo(b.EstimatedBytes ?? -1L),
@@ -328,11 +331,13 @@ public sealed partial class MainForm
             var row = Current;
             bool idle = !_busy && _pending == null;
             _scan.Enabled = _search.Enabled = _origin.Enabled = _showSystem.Enabled = idle;
-            _mark.Enabled = idle && row?.Route == AppRoute.StoreRemoval &&
+            _mark.Enabled = idle && row?.Markable == true &&
                 (_marked.Count < AppRemoval.MaxBatch || _marked.Contains(row));
             _mark.Text = row != null && _marked.Contains(row) ? Loc.Tr("Снять отметку") : Loc.Tr("Отметить пакет");
             _apply.Enabled = idle && _marked.Count != 0;
             _settings.Enabled = idle && row?.Route == AppRoute.WindowsSettings && _marked.Count == 0;
+            _removeSystem.Visible = _showSystem.Checked || row?.Route == AppRoute.Protected;
+            _removeSystem.Enabled = idle && row?.Route == AppRoute.Protected;
             _check.Visible = _handoff != null;
             _check.Enabled = idle && _handoff != null;
             if (_snapshot != null)
@@ -361,10 +366,10 @@ public sealed partial class MainForm
             if (row.EstimatedBytes is { } bytes) text += " · " + Loc.Tr($"Оценка размера: {bytes / 1024 / 1024} МБ");
             return text + Environment.NewLine + (row.Route switch
             {
-                AppRoute.StoreRemoval => Loc.Tr("Из каталога OptiBox. Отметьте пакет, чтобы увидеть запрос подтверждения. Отката нет."),
-                AppRoute.WindowsSettings => Loc.Tr("OptiBox не запускает деинсталляторы. Удаление и запрос перезагрузки выполняет Windows или издатель."),
-                _ when AppInventorySensitive(row) => Loc.Tr("Системный компонент или синхронизация: не удаляем. Для OneDrive сначала проверьте резервные копии и файлы в облаке."),
-                _ => Loc.Tr("Только просмотр: компонент, пакет вне каталога или недостаточно данных для удаления.")
+                AppRoute.StoreRemoval => Loc.Tr("Приложение Microsoft Store. Можно отметить для удаления из вашей учётной записи. Отката нет."),
+                AppRoute.WindowsSettings => Loc.Tr("Обычное приложение (Win32/MSI). Можно отметить: MSI удаляется через Windows Installer, Win32 — через WinGet или параметры Windows."),
+                _ when AppInventorySensitive(row) => Loc.Tr("Системный компонент или синхронизация. Удаление возможно только отдельно с правами администратора и предупреждением о безопасности."),
+                _ => Loc.Tr("Системный или защищённый пакет. Для удаления используйте отдельную кнопку «Удалить системное…» с предупреждением.")
             });
         }
 
@@ -381,14 +386,9 @@ public sealed partial class MainForm
         {
             if (_busy || _pending != null || (uint)rowIndex >= (uint)_shown.Length) return;
             var item = _shown[rowIndex];
-            if (item.Route == AppRoute.WindowsSettings)
+            if (!item.Markable)
             {
-                Status(Loc.Tr("Программы Win32 и MSI удаляются через кнопку «Перейти в параметры…»."));
-                return;
-            }
-            if (item.Route != AppRoute.StoreRemoval)
-            {
-                Status(Loc.Tr("Системный компонент или защищённый пакет — только просмотр."));
+                Status(Loc.Tr("Системный компонент или защищённый пакет. Для удаления используйте кнопку «Удалить системное…»."));
                 return;
             }
             if (!_marked.Remove(item))
@@ -490,25 +490,116 @@ public sealed partial class MainForm
             finally { _busy = false; UpdateSelection(); }
         }
 
+        private static string SystemCommand(AppRecord app)
+        {
+            if (!app.Desktop && !string.IsNullOrWhiteSpace(app.Package))
+            {
+                var safeName = app.Package.Replace("'", "''");
+                return $"Get-AppxPackage -Name '{safeName}' | Remove-AppxPackage";
+            }
+            if (app.Type == AppType.Msi && Guid.TryParseExact(app.Id, "B", out _))
+                return $"msiexec.exe /x {app.Id}";
+            return "";
+        }
+
+        private async Task RemoveSystemAsync()
+        {
+            if (!_removeSystem.Enabled || Current is not { Route: AppRoute.Protected } app || _snapshot == null) return;
+            var command = SystemCommand(app);
+            var copyBtn = new TaskDialogButton(Loc.Tr("Скопировать команду"));
+            var settingsBtn = new TaskDialogButton(Loc.Tr("Открыть параметры Windows"));
+            var cancelBtn = TaskDialogButton.Cancel;
+            var page = new TaskDialogPage
+            {
+                Caption = AppInfo.Name,
+                Heading = Loc.Tr("Предупреждение безопасности"),
+                Text = Loc.Tr("Удаление системного или защищённого компонента может нарушить работу Windows, Microsoft Store, браузера или других программ. Откат не предусмотрен. Требуются права администратора.") +
+                    "\n\n" + app.Title + " · " + Fallback(app.Publisher) + "\n" + app.Id +
+                    (command.Length > 0 ? "\n\n" + Loc.Tr("Команда для PowerShell (от имени администратора):") + "\n" + command : ""),
+                Icon = TaskDialogIcon.Warning,
+                DefaultButton = cancelBtn,
+                AllowCancel = true,
+            };
+            if (command.Length > 0) page.Buttons.Add(copyBtn);
+            page.Buttons.Add(settingsBtn);
+            page.Buttons.Add(cancelBtn);
+            var choice = TaskDialog.ShowDialog(this, page);
+            if (choice == copyBtn && command.Length > 0)
+            {
+                try
+                {
+                    Clipboard.SetText(command);
+                    Status(Loc.Tr("Команда скопирована. Запустите PowerShell от имени администратора, только если уверены."));
+                }
+                catch (Exception e) when (e is not (StackOverflowException or OutOfMemoryException or AccessViolationException))
+                {
+                    Status(Loc.Tr("Не удалось скопировать команду в буфер обмена."));
+                }
+                return;
+            }
+            if (choice == settingsBtn)
+            {
+                _handoff = null;
+                _busy = true;
+                UpdateSelection();
+                try
+                {
+                    bool opened = await _openSettings();
+                    if (!IsDisposed && !Disposing && opened)
+                    {
+                        _handoff = (app, _snapshot.Sid, Environment.TickCount64);
+                        Status(Loc.Tr($"Открыты параметры Windows. После завершения проверьте итог для «{app.Title}». Удаление не подтверждено."));
+                    }
+                    else if (!IsDisposed && !Disposing) Status(Loc.Tr("Не удалось открыть параметры Windows."));
+                }
+                catch (Exception e) when (e is not (StackOverflowException or OutOfMemoryException or AccessViolationException))
+                {
+                    if (!IsDisposed && !Disposing) Status(Loc.Tr("Не удалось открыть параметры Windows."));
+                }
+                finally { _busy = false; UpdateSelection(); }
+            }
+        }
+
         private void ApplyMarked()
         {
             if (!_apply.Enabled || _snapshot == null) return;
             var selection = _shown.Where(_marked.Contains).ToArray();
-            var payload = AppRemoval.Prepare(_snapshot, selection);
-            if (payload == null) { Status(Loc.Tr("Цель удаления не подтверждена. Обновите список приложений.")); return; }
-            string preview = Loc.Tr("Удалить эти приложения для вашей учётной записи? Понадобится UAC. Данные приложений и неиспользуемые зависимости могут быть удалены. Отката нет.") +
-                "\n\n" + string.Join("\n\n", selection.Select(a => a.Title + " · " + Fallback(a.Publisher) + "\n" + a.Id)) +
-                "\n\n" + Loc.Tr("После удаления проверим только наличие папки пакета. Ничего из остатков не удалим.");
-            _confirm(preview, () => RemoveSelected(selection, payload));
+            var storeApps = selection.Where(a => !a.Desktop && a.Route == AppRoute.StoreRemoval).ToArray();
+            var desktopApps = selection.Where(a => a.Desktop && a.Route == AppRoute.WindowsSettings).ToArray();
+            if (storeApps.Length == 0 && desktopApps.Length == 0)
+            {
+                Status(Loc.Tr("Цель удаления не подтверждена. Обновите список приложений."));
+                return;
+            }
+            BrokerJobs.RemoveBloatwarePayload? payload = null;
+            if (storeApps.Length > 0)
+            {
+                payload = AppRemoval.Prepare(_snapshot, storeApps);
+                if (payload == null) { Status(Loc.Tr("Цель удаления не подтверждена. Обновите список приложений.")); return; }
+            }
+            var lines = new List<string>();
+            if (storeApps.Length > 0)
+                lines.Add(Loc.Tr("Приложения Microsoft Store (понадобится UAC, отката нет):") + "\n" +
+                    string.Join("\n", storeApps.Select(a => "• " + a.Title + " · " + Fallback(a.Publisher) + "\n  " + a.Id)));
+            if (desktopApps.Length > 0)
+                lines.Add(Loc.Tr("Обычные программы (MSI — Windows Installer, Win32 — WinGet или параметры Windows):") + "\n" +
+                    string.Join("\n", desktopApps.Select(a => "• " + a.Title + " · " + Fallback(a.Publisher) + " (" + Kind(a) + ")\n  " + a.Id)));
+            string preview = Loc.Tr("Удалить отмеченные приложения? Сохраните работу и данные приложений. Удаление может быть необратимым.") +
+                "\n\n" + string.Join("\n\n", lines);
+            _confirm(preview, () =>
+            {
+                if (storeApps.Length > 0 && payload != null) RemoveSelected(storeApps, payload, desktopApps);
+                else Invoke(() => _ = RemoveDesktopAsync(desktopApps));
+            });
         }
 
         // Runs only in the existing confirmed-operation pipeline (not on the UI thread).
-        private void RemoveSelected(AppRecord[] selected, BrokerJobs.RemoveBloatwarePayload payload)
+        private void RemoveSelected(AppRecord[] selected, BrokerJobs.RemoveBloatwarePayload payload, AppRecord[] desktopAfter)
         {
             bool allow = false;
             Invoke(() =>
             {
-                if (_busy || _pending != null || !Visible || !selected.SequenceEqual(_shown.Where(_marked.Contains))) return;
+                if (_busy || _pending != null || !Visible || !selected.All(_marked.Contains)) return;
                 allow = true;
                 _busy = true;
                 _handoff = null;
@@ -564,7 +655,98 @@ public sealed partial class MainForm
                         }
                         Status(summary);
                         UpdateSelection();
+                        if (desktopAfter.Length > 0) _ = RemoveDesktopAsync(desktopAfter, appendNotes: true);
                     });
+            }
+        }
+
+        private async Task RemoveDesktopAsync(AppRecord[] desktopApps, bool appendNotes = false)
+        {
+            if (_busy || IsDisposed || Disposing || desktopApps.Length == 0) return;
+            _busy = true;
+            _handoff = null;
+            Status(Loc.Tr("Запускаем удаление обычных программ…"));
+            UpdateSelection();
+            var notes = new List<string>();
+            bool needSettings = false;
+            int done = 0;
+            try
+            {
+                foreach (var item in desktopApps)
+                {
+                    if (item.Type == AppType.Msi && Guid.TryParseExact(item.Id, "B", out _))
+                    {
+                        var exitCode = await Task.Run(() =>
+                        {
+                            var psi = new System.Diagnostics.ProcessStartInfo
+                            {
+                                FileName = Path.Combine(Environment.SystemDirectory, "msiexec.exe"),
+                                UseShellExecute = false,
+                            };
+                            psi.ArgumentList.Add("/x");
+                            psi.ArgumentList.Add(item.Id);
+                            using var proc = System.Diagnostics.Process.Start(psi);
+                            if (proc == null) return -1;
+                            proc.WaitForExit();
+                            return proc.ExitCode;
+                        });
+                        if (exitCode == 0 || exitCode == 3010)
+                        {
+                            done++;
+                            notes.Add(item.Title + ": " + Loc.Tr("мастер MSI завершился успешно."));
+                        }
+                        else if (exitCode == 1602)
+                            notes.Add(item.Title + ": " + Loc.Tr("удаление отменено пользователем."));
+                        else
+                            notes.Add(item.Title + ": " + Loc.Tr($"msiexec вернул код {exitCode}."));
+                    }
+                    else
+                    {
+                        var wg = await Task.Run(() => PackageUpdates.TryUninstallAsync(item.Title, item.Version));
+                        if (wg is { Installed: true })
+                        {
+                            done++;
+                            notes.Add(item.Title + ": " + wg.Detail);
+                        }
+                        else if (wg is { Cancelled: true })
+                        {
+                            notes.Add(item.Title + ": " + wg.Detail);
+                        }
+                        else if (wg is not null)
+                        {
+                            needSettings = true;
+                            notes.Add(item.Title + ": " + wg.Detail + " " + Loc.Tr("Откройте параметры Windows для завершения."));
+                        }
+                        else
+                        {
+                            needSettings = true;
+                            notes.Add(item.Title + ": " + Loc.Tr("пакет не найден в WinGet — открыты параметры Windows."));
+                        }
+                    }
+                }
+                if (needSettings)
+                {
+                    try { await _openSettings(); }
+                    catch (Exception e) when (e is not (StackOverflowException or OutOfMemoryException or AccessViolationException)) { }
+                }
+            }
+            catch (Exception e) when (e is not (StackOverflowException or OutOfMemoryException or AccessViolationException))
+            {
+                notes.Add(Loc.Tr("Не удалось завершить удаление. Проверьте список заново."));
+            }
+            finally
+            {
+                if (!IsDisposed && !Disposing)
+                {
+                    _busy = false;
+                    _last = appendNotes && _last.Length > 0
+                        ? _last + Environment.NewLine + string.Join(Environment.NewLine, notes)
+                        : string.Join(Environment.NewLine, notes);
+                    _marked.Clear();
+                    _grid.Invalidate();
+                    Status(Loc.Tr($"Обработано программ: {done} из {desktopApps.Length}. Подробности внизу."));
+                    UpdateSelection();
+                }
             }
         }
 

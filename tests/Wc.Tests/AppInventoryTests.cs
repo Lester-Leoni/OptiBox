@@ -143,6 +143,25 @@ public sealed class AppInventoryTests
         => Assert.Equal(expected, AppInventory.Eligible(name,
             ["Demo", "Microsoft.WindowsStore", "Microsoft.WindowsStore.Extra", "Microsoft.MicrosoftEdge"], trust, component));
 
+    [Theory]
+    [InlineData("NotListed", true, false, true)]
+    [InlineData("NotListed", false, false, false)]
+    [InlineData("NotListed", true, true, false)]
+    [InlineData("Microsoft.WindowsStore", true, false, false)]
+    [InlineData("Microsoft.MicrosoftEdge", true, false, false)]
+    public void UserPackageEligibilityAllowsUnlistedStoreAppsButBlocksProtected(string name, bool trust, bool component, bool expected)
+        => Assert.Equal(expected, AppInventory.EligibleUserPackage(name, trust, component));
+
+    [Theory]
+    [InlineData(1, 900, 96, 1)]
+    [InlineData(2, 900, 96, 2)]
+    [InlineData(2, 700, 96, 2)]
+    [InlineData(2, 600, 96, 1)]
+    [InlineData(2, 900, 144, 1)]
+    [InlineData(3, 900, 96, 2)]
+    public void StorageVolumeGridPairsDisksWhenSpaceAllows(int count, int width, int dpi, int expected)
+        => Assert.Equal(expected, MainForm.VolumeColumnsFor(count, width, dpi));
+
     [Fact]
     public void ExplicitSelectionOnlyWithExactBrokerContext()
     {
@@ -268,9 +287,11 @@ public sealed class AppInventoryTests
                 grid.CurrentCell = grid.Rows[2].Cells[1];
                 Assert.False(Button("Отметить пакет").Enabled);
                 Assert.False(Button("Перейти в параметры…").Enabled);
+                Assert.True(Button("Удалить системное…").Enabled);
                 grid.CurrentCell = grid.Rows[1].Cells[1];
                 Assert.True(Button("Перейти в параметры…").Enabled);
-                Assert.False(Button("Отметить пакет").Enabled);
+                Assert.True(Button("Отметить пакет").Enabled);
+                Assert.False(Button("Удалить системное…").Enabled);
                 grid.CurrentCell = grid.Rows[0].Cells[1];
                 Button("Отметить пакет").PerformClick();
                 Assert.True(Button("Удалить отмеченные…").Enabled);

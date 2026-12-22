@@ -18,6 +18,7 @@ public sealed record AppRecord(AppOrigin Origin, AppType Type, string Id, string
     AppImage? Image = null, long? EstimatedBytes = null)
 {
     public bool Desktop => Origin != AppOrigin.Package;
+    public bool Markable => Route is AppRoute.StoreRemoval or AppRoute.WindowsSettings;
     public bool Matches(string term) => Title.Contains(term, StringComparison.CurrentCultureIgnoreCase) ||
         Publisher.Contains(term, StringComparison.CurrentCultureIgnoreCase) || Id.Contains(term, StringComparison.OrdinalIgnoreCase);
 }
@@ -150,13 +151,19 @@ public static class AppInventory
     internal static bool Eligible(string name, HashSet<string> allowed, bool signedByStore, bool component) =>
         !component && signedByStore && allowed.Contains(name) && !AppxService.IsProtected(name) && !Sensitive(name);
 
+    internal static bool EligibleUserPackage(string name, bool signedByStore, bool component) =>
+        !component && signedByStore && !AppxService.IsProtected(name) && !Sensitive(name);
+
+    internal static bool EligibleUserPackage(Package pkg) =>
+        EligibleUserPackage(pkg.Id.Name, pkg.SignatureKind == PackageSignatureKind.Store,
+            pkg.IsFramework || pkg.IsResourcePackage || pkg.IsBundle || pkg.IsOptional || pkg.IsDevelopmentMode);
+
     internal static bool Eligible(Package pkg, HashSet<string> allowed) =>
         Eligible(pkg.Id.Name, allowed, pkg.SignatureKind == PackageSignatureKind.Store,
             pkg.IsFramework || pkg.IsResourcePackage || pkg.IsBundle || pkg.IsOptional || pkg.IsDevelopmentMode);
 
     private static IEnumerable<AppRecord?> ReadPackages(CancellationToken token)
     {
-        var allowed = AllowedPackages();
         var pm = new PackageManager();
         foreach (var pkg in pm.FindPackagesForUser(""))
         {
@@ -171,7 +178,7 @@ public static class AppInventory
                 string publisher = Optional(() => pkg.PublisherDisplayName);
                 var logo = Optional(() => pkg.Logo is { IsFile: true, IsUnc: false } uri && uri.Host.Length == 0
                     ? uri.LocalPath : "");
-                bool allowedRemoval = Eligible(pkg, allowed);
+                bool allowedRemoval = EligibleUserPackage(pkg);
                 item = new(AppOrigin.Package, AppType.Store, id.FullName, title.Length != 0 ? title : id.Name,
                     publisher.Length != 0 ? publisher : Clean(id.Publisher),
                     $"{ver.Major}.{ver.Minor}.{ver.Build}.{ver.Revision}",
