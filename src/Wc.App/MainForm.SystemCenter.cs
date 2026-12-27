@@ -83,6 +83,7 @@ public sealed partial class MainForm
         stack.Controls.Add(BuildPowerCard());
         stack.Controls.Add(BuildManageCard());
         stack.Controls.Add(BuildSystemExtrasCard());
+        stack.Controls.Add(BuildFeaturePackCard());
         stack.Controls.Add(BuildAutomationCard());
         scroll.Controls.Add(stack);
         AddToTlp(tlp, scroll, 1);
@@ -1005,7 +1006,7 @@ public sealed partial class MainForm
         {
             if (_settings.NotifyLowDisk)
             {
-                var volumes = StorageVolume.ReadLocal();
+                var volumes = await Task.Run(StorageVolume.ReadLocal);
                 foreach (var v in volumes.Where(v => v.TotalBytes > 0))
                 {
                     var pct = v.FreeBytes * 100.0 / v.TotalBytes;

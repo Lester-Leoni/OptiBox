@@ -68,6 +68,9 @@ public sealed class AppSettings
     public DateTime? LastNotifiedMaintenanceUtc { get; set; }
     public bool NotifyLowDisk { get; set; } = true;
     public bool NotifyUpdates { get; set; } = true;
+    /// <summary>F13: Smart Clean cache threshold notification in MB (0 = disabled, notification only).</summary>
+    public int CacheAlertThresholdMb { get; set; }
+    public DateTime? LastCacheAlertUtc { get; set; }
 
     /// <summary>First time the settings file was created: the reminder baseline before
     /// the user has ever run a maintenance action.</summary>
@@ -103,6 +106,8 @@ public sealed class AppSettings
         LastNotifiedMaintenanceUtc = LastNotifiedMaintenanceUtc,
         NotifyLowDisk = NotifyLowDisk,
         NotifyUpdates = NotifyUpdates,
+        CacheAlertThresholdMb = Math.Clamp(CacheAlertThresholdMb, 0, 100_000),
+        LastCacheAlertUtc = LastCacheAlertUtc,
         InstalledUtc = InstalledUtc,
         LastMaintenanceUtc = LastMaintenanceUtc,
     };

@@ -23,7 +23,8 @@ internal static class EnStrings
         EnTools.Pairs,
         EnCustomize.Pairs,
         EnPlanV2.Pairs,
-        EnPlanV3.Pairs);
+        EnPlanV3.Pairs,
+        EnFeaturePack.Pairs);
 
     internal static int Count => Map.Count;
 
