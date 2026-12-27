@@ -29,7 +29,7 @@ OptiBox opens in **Simple mode** (*Maintenance*) for everyday upkeep:
 
 A toggle in the top bar switches to **Advanced mode** (remembered between runs):
 
-- **System** — per-volume space, hardware summary, status cards, large-file and duplicate finder.
+- **System** — per-volume space, hardware summary, status cards, and large-file/duplicate analysis. **Duplicate cleanup** (`Удалить дубликаты в корзину…`) opens a manual review dialog: every group starts unchecked, you choose which copy to keep (or apply a keep strategy without auto-checking groups), and only explicitly selected extras move to the Windows Recycle Bin. **Store leftovers** can be reviewed and moved to the Recycle Bin after a live re-check that each folder is still an orphan (direct child of `%LOCALAPPDATA%\Packages`, not a link, and not re-registered to an installed package); restoration is via the Windows Recycle Bin.
 - **OptiBox Pulse widget** — non-activating (`WS_EX_NOACTIVATE`) overlay with a two-segment RAM bar (used + available, cache explained in tooltip, never double-counted), Commit Charge bar, bar/donut styles, 60 s / 10 min area history, click-to-open top-50 private-memory consumers with graceful close only (never forced kill), optional hysteresis memory alerts and a fullscreen app whitelist.
 - **Cleaning rules** — 75 declarative rules (system/user temp, crash dumps, GPU shader caches, Windows Update/Delivery Optimization caches, browsers, messengers, game launchers, developer/IDE caches) with per-file preview and exclusions.
 - **Privacy** — 61 reversible registry/service/scheduled-task rules (telemetry, ads, AI features, browser policies, repair rules) plus drift checking after Windows updates.

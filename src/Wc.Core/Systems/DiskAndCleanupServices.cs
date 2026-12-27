@@ -2,6 +2,7 @@ using Windows.Management.Deployment;
 using Wc.Core.Catalog;
 using Wc.Core.Clean;
 using Wc.Core.Platform;
+using Wc.Core.Status;
 
 namespace Wc.Core.Systems;
 
@@ -141,6 +142,276 @@ public static class LeftoverService
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         return result.OrderByDescending(x => x.Bytes).Take(100).ToArray();
+    }
+
+    public static string GetPackagesRoot() =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Packages");
+
+    private static HashSet<string>? TryReadInstalledFamilyNames()
+    {
+        try
+        {
+            var installed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var manager = new PackageManager();
+            foreach (var pkg in manager.FindPackagesForUser(""))
+            {
+                try { if (pkg.Id?.FamilyName is { Length: > 0 } family) installed.Add(family); }
+                catch { /* skip broken package */ }
+            }
+            return installed;
+        }
+        catch { return null; }
+    }
+
+    /// <summary>Pure structural guard (no filesystem access): folderPath canonicalizes to a
+    /// DIRECT child of packagesRoot (exact parent equality, never a subfolder or the root itself),
+    /// with a clean family-name leaf and a passing DeletionPathPolicy. Raw '.'/'..' segments,
+    /// UNC and device-namespace paths are rejected before canonicalization.</summary>
+    public static bool IsDirectChildOfPackages(string? folderPath, string? packagesRoot, out string reason)
+    {
+        reason = "";
+        if (string.IsNullOrWhiteSpace(folderPath) || string.IsNullOrWhiteSpace(packagesRoot))
+        { reason = Loc.Tr("путь пуст"); return false; }
+
+        var rawFolder = folderPath.Replace('/', '\\');
+        var rawRoot = packagesRoot.Replace('/', '\\');
+        if (rawFolder.StartsWith(@"\\", StringComparison.Ordinal) || rawRoot.StartsWith(@"\\", StringComparison.Ordinal))
+        { reason = Loc.Tr("UNC/сетевой путь"); return false; }
+        if (rawFolder.Split('\\').Any(s => s is ".." or ".") || rawRoot.Split('\\').Any(s => s is ".." or "."))
+        { reason = Loc.Tr("относительный сегмент ('.' или '..')"); return false; }
+        if (!Path.IsPathFullyQualified(folderPath) || !Path.IsPathFullyQualified(packagesRoot))
+        { reason = Loc.Tr("не абсолютный путь"); return false; }
+
+        string fullFolder, fullRoot;
+        try
+        {
+            fullFolder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folderPath));
+            fullRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(packagesRoot));
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            reason = Loc.Tr("некорректный путь");
+            return false;
+        }
+
+        var parent = Path.GetDirectoryName(fullFolder);
+        if (string.IsNullOrEmpty(parent) || !string.Equals(parent, fullRoot, StringComparison.OrdinalIgnoreCase))
+        { reason = Loc.Tr("путь не является непосредственной подпапкой Packages"); return false; }
+
+        var leaf = Path.GetFileName(fullFolder);
+        if (leaf.Length is 0 or > 200 || leaf is "." or ".." || leaf.Contains("..", StringComparison.Ordinal)
+            || leaf.IndexOfAny(['\\', '/', ':', '*', '?', '"', '<', '>', '|']) >= 0)
+        { reason = Loc.Tr("недопустимое имя папки пакета"); return false; }
+
+        if (!DeletionPathPolicy.IsAllowed(fullFolder, out var policyReason))
+        { reason = policyReason; return false; }
+        return true;
+    }
+
+    public static bool TryVerifyStillOrphaned(string folderPath, out string reason) =>
+        TryVerifyStillOrphaned(folderPath, GetPackagesRoot(), Directory.Exists, SafeFileOps.IsReparsePoint,
+            TryReadInstalledFamilyNames(), out reason);
+
+    internal static bool TryVerifyStillOrphaned(string? folderPath, string packagesRoot,
+        Func<string, bool> directoryExists, Func<string, bool> isReparsePoint,
+        IEnumerable<string>? liveFamilyNames, out string reason)
+    {
+        if (!IsDirectChildOfPackages(folderPath, packagesRoot, out reason)) return false;
+        var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folderPath!));
+        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(packagesRoot));
+
+        bool exists, rootReparse, dirReparse;
+        try
+        {
+            exists = directoryExists(full);
+            rootReparse = isReparsePoint(root);
+            dirReparse = isReparsePoint(full);
+        }
+        catch { reason = Loc.Tr("ошибка проверки каталога"); return false; }
+
+        if (!exists) { reason = Loc.Tr("папка не существует или является файлом"); return false; }
+        if (rootReparse || dirReparse) { reason = Loc.Tr("папка или Packages является точкой соединения (reparse point)"); return false; }
+        if (liveFamilyNames is null) { reason = Loc.Tr("не удалось проверить список установленных пакетов"); return false; }
+
+        var name = Path.GetFileName(full);
+        foreach (var family in liveFamilyNames)
+            if (string.Equals(family, name, StringComparison.OrdinalIgnoreCase))
+            { reason = Loc.Tr("пакет снова зарегистрирован у пользователя — очистка запрещена"); return false; }
+
+        reason = "";
+        return true;
+    }
+
+    public static (IReadOnlyList<string> Verified, IReadOnlyList<string> Rejected) FilterStillOrphaned(
+        IEnumerable<string>? candidates) =>
+        FilterStillOrphaned(candidates, GetPackagesRoot(), Directory.Exists, SafeFileOps.IsReparsePoint,
+            TryReadInstalledFamilyNames());
+
+    internal static (IReadOnlyList<string> Verified, IReadOnlyList<string> Rejected) FilterStillOrphaned(
+        IEnumerable<string>? candidates, string packagesRoot, Func<string, bool> directoryExists,
+        Func<string, bool> isReparsePoint, IEnumerable<string>? liveFamilyNames)
+    {
+        var verified = new List<string>();
+        var rejected = new List<string>();
+        foreach (var p in candidates ?? [])
+        {
+            if (TryVerifyStillOrphaned(p, packagesRoot, directoryExists, isReparsePoint, liveFamilyNames, out var reason))
+                verified.Add(Path.TrimEndingDirectorySeparator(Path.GetFullPath(p)));
+            else
+                rejected.Add(p + " — " + reason);
+        }
+        return (verified, rejected);
+    }
+
+    /// <summary>Builds synthetic rules for the DIRECT in-process CleanEngine (never broker/SanitizeRules:
+    /// SanitizeRules is only for ${variable} templates with user.clean.* ids and MinAgeDays >= 1).
+    /// Each folder gets its own RuleId (user.leftover.appx.N) so grouping never merges distinct folders.</summary>
+    public static IReadOnlyList<CleanRule> BuildLeftoverRules(IEnumerable<string>? verifiedPaths) =>
+        BuildLeftoverRules(verifiedPaths, GetPackagesRoot());
+
+    internal static IReadOnlyList<CleanRule> BuildLeftoverRules(IEnumerable<string>? verifiedPaths, string packagesRoot)
+    {
+        var rules = new List<CleanRule>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var p in verifiedPaths ?? [])
+        {
+            if (!IsDirectChildOfPackages(p, packagesRoot, out _)) continue;
+            var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(p));
+            if (!seen.Add(full)) continue;
+            var index = rules.Count;
+            rules.Add(new CleanRule
+            {
+                Id = $"user.leftover.appx.{index}",
+                Category = "cleaning",
+                Group = Loc.Tr("Остатки Store-приложений"),
+                Title = Path.GetFileName(full),
+                Risk = "low",
+                DefaultSelected = false,
+                RequiresAdmin = false,
+                Verification = new CatalogVerification
+                {
+                    Evidence = "verified orphaned AppX family folder in current user Packages",
+                    VerifiedAt = "2026-12-27",
+                    References = [],
+                },
+                Paths = [new CleanPath { Path = full, MinAgeDays = 0 }],
+            });
+        }
+        return rules;
+    }
+}
+
+public enum DuplicateKeepStrategy
+{
+    ShortestPath,
+    NewestModified,
+    PreferredDirectory,
+    FirstEnumerated,
+}
+
+public sealed record DuplicateGroupChoice(string GroupId, IReadOnlyList<string> Candidates,
+    string KeepPath, bool SelectedByDefault = false, bool PreferredDirectoryFallback = false)
+{
+    public IReadOnlyList<string> Extras => Candidates
+        .Where(c => !string.Equals(c, KeepPath, StringComparison.OrdinalIgnoreCase))
+        .ToArray();
+}
+
+/// <summary>Plan v3 S3: pure keep-file chooser for duplicate groups. Never chooses what to delete
+/// on its own: SelectedByDefault is always false and KeepPath is always one of Candidates.</summary>
+public static class DuplicateSelectionPlanner
+{
+    public static IReadOnlyList<DuplicateGroupChoice> Build(IReadOnlyList<DuplicateGroup>? groups,
+        DuplicateKeepStrategy strategy, string? preferredDirectory = null)
+    {
+        if (groups is null || groups.Count == 0) return [];
+        var result = new List<DuplicateGroupChoice>();
+        for (var i = 0; i < groups.Count; i++)
+        {
+            var candidates = (groups[i]?.Paths ?? [])
+                .Where(p => !string.IsNullOrWhiteSpace(p))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+            if (candidates.Length == 0) continue;
+            var keep = ChooseKeep(candidates, strategy, preferredDirectory, out var fallback);
+            result.Add(new DuplicateGroupChoice($"{groups[i].Sha256Hex}:{i}", candidates, keep, false, fallback));
+        }
+        return result;
+    }
+
+    public static string ChooseKeep(IReadOnlyList<string> candidates, DuplicateKeepStrategy strategy,
+        string? preferredDirectory = null) =>
+        ChooseKeep(candidates, strategy, preferredDirectory, out _);
+
+    public static string ChooseKeep(IReadOnlyList<string> candidates, DuplicateKeepStrategy strategy,
+        string? preferredDirectory, out bool preferredFallback)
+    {
+        preferredFallback = false;
+        if (candidates is null || candidates.Count == 0) return "";
+        var list = candidates.Where(c => !string.IsNullOrWhiteSpace(c)).ToArray();
+        if (list.Length == 0) return "";
+
+        string Shortest(IEnumerable<string> pool) => pool
+            .OrderBy(c => c.Length)
+            .ThenBy(c => c, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(c => c, StringComparer.Ordinal)
+            .First();
+
+        switch (strategy)
+        {
+            case DuplicateKeepStrategy.FirstEnumerated:
+                return list[0];
+            case DuplicateKeepStrategy.NewestModified:
+                return list
+                    .OrderByDescending(SafeLastWriteUtc)
+                    .ThenBy(c => c.Length)
+                    .ThenBy(c => c, StringComparer.OrdinalIgnoreCase)
+                    .First();
+            case DuplicateKeepStrategy.PreferredDirectory:
+                if (TryGetPreferredPrefix(preferredDirectory, out var prefix))
+                {
+                    var matches = list.Where(c => SafeFullPathStartsWith(c, prefix)).ToArray();
+                    if (matches.Length > 0) return Shortest(matches);
+                }
+                preferredFallback = true;
+                return Shortest(list);
+            default:
+                return Shortest(list);
+        }
+    }
+
+    private static DateTime SafeLastWriteUtc(string path)
+    {
+        try { return File.GetLastWriteTimeUtc(path); }
+        catch { return DateTime.MinValue; }
+    }
+
+    private static bool SafeFullPathStartsWith(string candidate, string prefix)
+    {
+        try
+        {
+            var full = Path.GetFullPath(candidate);
+            return full.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
+        }
+        catch { return false; }
+    }
+
+    internal static bool TryGetPreferredPrefix(string? preferredDirectory, out string prefix)
+    {
+        prefix = "";
+        if (string.IsNullOrWhiteSpace(preferredDirectory)) return false;
+        var raw = preferredDirectory.Replace('/', '\\');
+        if (raw.StartsWith(@"\\", StringComparison.Ordinal)) return false;
+        if (raw.Split('\\').Any(s => s is ".." or ".")) return false;
+        if (!Path.IsPathFullyQualified(preferredDirectory)) return false;
+        try
+        {
+            var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(preferredDirectory));
+            if (!Directory.Exists(full) || SafeFileOps.IsReparsePoint(full)) return false;
+            prefix = full.EndsWith('\\') ? full : full + "\\";
+            return true;
+        }
+        catch { return false; }
     }
 }
 

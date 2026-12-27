@@ -298,21 +298,40 @@ public sealed partial class MainForm
             var folder = dlg.SelectedPath;
             OnUi(() => _sysDiskStatus.Text = Loc.Tr("Ищем дубликаты по содержимому…"));
             var result = await Task.Run(() => DuplicateFinder.Find(folder, minBytes: 1024));
-            var extras = result.Groups.SelectMany(g => g.Paths.Skip(1)).ToArray();
-            if (extras.Length == 0) { SysLog(Loc.Tr("Дубликаты не найдены.")); return; }
-            var bytes = result.Groups.Sum(g => g.ReclaimableBytes);
-            var question = Loc.Tr($"Найдено групп: {result.Groups.Count}, лишних копий: {extras.Length} ({ByteSize.Format(bytes)}).\nПереместить лишние копии в корзину? В каждой группе остаётся первый файл.");
-            if (!OnUi(() => ConfirmHomeAction(question))) return;
+            if (result.Groups.Count == 0) { SysLog(Loc.Tr("Дубликаты не найдены.")); return; }
+
+            var selectedPaths = OnUi(() =>
+            {
+                using var review = new DuplicateReviewDialog(result.Groups);
+                return review.ShowDialog(this) == DialogResult.OK ? review.SelectedPathsToRecycle : Array.Empty<string>();
+            });
+            if (selectedPaths.Count == 0)
+            {
+                SysLog(Loc.Tr("Отменено пользователем / ничего не выбрано — дубликаты не перемещались."));
+                return;
+            }
+
+            OnUi(() => _sysDiskStatus.Text = Loc.Tr($"Перемещаем в Корзину выбранные копии: {selectedPaths.Count}…"));
             var owner = Handle;
-            var outcomes = await Task.Run(() => DuplicateCleaner.Recycle(extras, owner));
+            var outcomes = await Task.Run(() => DuplicateCleaner.Recycle(selectedPaths, owner));
             var moved = outcomes.Count(o => o.Outcome == DeleteOutcome.DeletedRecycled);
-            SysLog(Loc.Tr($"Дубликаты в корзине: {moved} из {outcomes.Count} ({ByteSize.Format(outcomes.Sum(o => o.Bytes))})."));
+            var unsafeCount = outcomes.Count(o => o.Outcome == DeleteOutcome.Unsafe);
+            var failedCount = outcomes.Count(o => o.Outcome == DeleteOutcome.Failed);
+            var missingCount = outcomes.Count(o => o.Outcome == DeleteOutcome.NotFound);
+            var otherNotMoved = outcomes.Count - moved - unsafeCount - failedCount - missingCount;
+            var summary = Loc.Tr($"Дубликаты: перемещено в Корзину {moved} из {outcomes.Count} ({ByteSize.Format(outcomes.Sum(o => o.Bytes))}).")
+                + " " + Loc.Tr($"Не перемещено: {outcomes.Count - moved} (отклонено политикой: {unsafeCount}, ошибок: {failedCount}, не найдено: {missingCount}, прочих: {otherNotMoved}). Откат — через Корзину Windows.");
+            OnUi(() => _sysDiskStatus.Text = summary);
+            SysLog(summary);
         });
         body.Controls.Add(MakeButtonRow(btnDisk, btnStorage, btnCustom, btnDup));
         var btnCleanMgr = SysButton(Loc.Tr("Очистка диска Windows"), false, WcIconKind.WinSxS);
         var btnThumb = SysButton(Loc.Tr("Кэш эскизов в корзину"), false, WcIconKind.Clean);
         var btnStore = SysButton(Loc.Tr("Сбросить кэш Microsoft Store"), false, WcIconKind.Apps);
         var btnLeftovers = SysButton(Loc.Tr("Остатки Store-приложений"), false, WcIconKind.Search);
+        var btnLeftoverClean = SysButton(Loc.Tr("Удалить выбранные остатки в Корзину…"), false, WcIconKind.RecycleBin);
+        btnLeftoverClean.Enabled = false;
+        var leftoverRows = new LeftoverFolder[0];
         btnCleanMgr.Click += (_, _) => OpenSysUri("cleanmgr.exe");
         btnLeftovers.Click += async (_, _) => await RunSysUi(async () =>
         {
@@ -320,11 +339,71 @@ public sealed partial class MainForm
             var rows = await Task.Run(LeftoverService.FindOrphanedPackageFolders);
             OnUi(() =>
             {
+                leftoverRows = rows.ToArray();
+                btnLeftoverClean.Enabled = leftoverRows.Length > 0;
                 _sysDiskStatus.Text = rows.Count == 0
                     ? Loc.Tr("Остатков Store-приложений не найдено.")
-                    : Loc.Tr($"Найдено остатков: {rows.Count} ({ByteSize.Format(rows.Sum(r => r.Bytes))}). Удаление — вручную через «Очистить выбранную папку…».");
+                    : Loc.Tr($"Найдено остатков: {rows.Count} ({ByteSize.Format(rows.Sum(r => r.Bytes))}). Можно выбрать папки и переместить их содержимое в Корзину после повторной проверки.");
                 foreach (var r in rows.Take(20)) SysLog($"   {ByteSize.Format(r.Bytes),10}  {r.Name} ({r.Files})");
             });
+        });
+        btnLeftoverClean.Click += async (_, _) => await RunSysUi(async () =>
+        {
+            if (leftoverRows.Length == 0) return;
+            var snapshot = leftoverRows.ToArray();
+            var items = snapshot.Select(r => new PathChecklistItem(r.Path, r.Name, r.Bytes, r.Files,
+                Loc.Tr("Папка не числится среди зарегистрированных AppX-пакетов текущего пользователя"))).ToArray();
+
+            var picked = OnUi(() =>
+            {
+                using var review = new PathChecklistDialog(
+                    Loc.Tr("Проверка остатков Store-приложений"),
+                    Loc.Tr("По умолчанию ничего не выбрано. Перед очисткой каждая отмеченная папка повторно проверяется: она должна быть непосредственной папкой пакета в %LOCALAPPDATA%\\Packages, не ссылкой и снова не принадлежать установленному пакету. Перемещаются файлы внутри папки (в Корзину); пустые оболочки папок могут остаться."),
+                    items,
+                    Loc.Tr("Переместить выбранные остатки в Корзину"));
+                return review.ShowDialog(this) == DialogResult.OK ? review.SelectedPaths.ToArray() : Array.Empty<string>();
+            });
+            if (picked.Length == 0)
+            {
+                SysLog(Loc.Tr("Остатки Store-приложений: отменено или ничего не выбрано — удаление не выполнялось."));
+                return;
+            }
+
+            OnUi(() => _sysDiskStatus.Text = Loc.Tr("Повторно проверяем, что выбранные пакеты всё ещё удалены…"));
+            var filter = await Task.Run(() => LeftoverService.FilterStillOrphaned(picked));
+            foreach (var rejected in filter.Rejected.Take(10)) SysLog(Loc.Tr("Пропущено после повторной проверки: ") + rejected);
+            if (filter.Verified.Count == 0)
+            {
+                SysLog(Loc.Tr("Ни одна выбранная папка не прошла повторную проверку (пакет мог быть переустановлен) — удаление не выполнялось."));
+                OnUi(() => btnLeftoverClean.Enabled = false);
+                return;
+            }
+
+            var rules = LeftoverService.BuildLeftoverRules(filter.Verified);
+            var exclusions = OnUi(() => _settings.Exclusions.ToArray()) ?? [];
+            var engine = new CleanEngine();
+            var scan = await Task.Run(() => engine.Analyze(rules, exclusions));
+            if (scan.Cancelled) { SysLog(Loc.Tr("Проверка остановлена.")); return; }
+            if (scan.Items.Count == 0)
+            {
+                SysLog(Loc.Tr("В проверенных папках не осталось файлов для перемещения (папки пусты или пути в списке исключений)."));
+                return;
+            }
+
+            var owner = Handle;
+            var requestedCount = scan.Items.Count;
+            var receipt = await Task.Run(() => engine.Clean(scan, rules, scan.Items.Select(i => i.Id),
+                DeleteMode.Recycle, exclusions, recycleWarningOwner: owner));
+            var moved = receipt.Items.Count(i => i.Outcome == CleanOutcome.DeletedRecycled);
+            var failedCount = receipt.Items.Count(i => i.Outcome == CleanOutcome.Failed);
+            var notMoved = requestedCount - moved;
+            var cleanOk = failedCount == 0 && !scan.Cancelled && receipt.AuditWriteFailures == 0
+                && receipt.AuditSkippedCount == 0 && notMoved == 0;
+            var msg = cleanOk
+                ? Loc.Tr($"Остатки Store: перемещено в Корзину {moved} из {requestedCount} файлов ({ByteSize.Format(receipt.RecycledBytes)}). Откат — через Корзину Windows.")
+                : Loc.Tr($"Перемещено в Корзину {moved} из {requestedCount}; часть папок осталась (например, заняты процессом или нужна переустановка пакета). Файлов не перемещено: {notMoved}, ошибок: {failedCount}, сбоев записи аудита: {receipt.AuditWriteFailures}, пропущено аудитом: {receipt.AuditSkippedCount}.");
+            OnUi(() => _sysDiskStatus.Text = msg);
+            SysLog(msg);
         });
         btnThumb.Click += async (_, _) => await RunSysUi(async () =>
         {
@@ -349,6 +428,7 @@ public sealed partial class MainForm
             SysLog(result is { ExitCode: 0 } ? Loc.Tr("Кэш Microsoft Store сброшен.") : Loc.Tr("Сброс кэша Microsoft Store не подтверждён."));
         });
         body.Controls.Add(MakeButtonRow(btnCleanMgr, btnThumb, btnStore, btnLeftovers));
+        body.Controls.Add(MakeButtonRow(btnLeftoverClean));
         return card;
     }
 
