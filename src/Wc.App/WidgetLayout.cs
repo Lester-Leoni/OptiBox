@@ -10,7 +10,9 @@ internal static class WidgetLayoutMetrics
     public const int Pad = 10;
     public const int HeaderH = 20;
     public const int GapAfterHeader = 4;
-    public const int RamGaugeH = 12;
+    public const int RamGaugeH = 14;
+    public const int RamDonutCompactSize = 96;
+    public const int RamDonutMiniSize = 44;
     public const int CommitLineH = 16;
     public const int GapTextToBar = 2;
     public const int CommitGaugeH = 8;
@@ -48,14 +50,17 @@ public sealed record WidgetLayoutPlan(
     Rectangle History2PlotRect,
     Rectangle TopHeaderRect,
     IReadOnlyList<Rectangle> TopRowRects,
-    int ContentBottom)
+    int ContentBottom,
+    Rectangle RamDonutRect = default,
+    Rectangle RamSummaryRect = default)
 {
     /// <summary>All non-empty rectangles that must stay inside the client area and never overlap.</summary>
     public IEnumerable<Rectangle> NonEmptyRects()
     {
         var all = new[]
         {
-            HeaderLeftRect, FreeRamTextRect, RamGaugeRect, CommitLineRect, CommitGaugeRect,
+            HeaderLeftRect, FreeRamTextRect, RamGaugeRect, RamDonutRect, RamSummaryRect,
+            CommitLineRect, CommitGaugeRect,
             CpuLineRect, CpuGaugeRect, DiskLineRect, DiskGaugeRect,
             History1LabelRect, History1PlotRect, History2LabelRect, History2PlotRect, TopHeaderRect,
         };
@@ -70,30 +75,35 @@ public sealed record WidgetLayoutPlan(
 /// unit-test for bounds, pairwise non-overlap and exact Top-5 row count at any DPI scale.</summary>
 internal static class WidgetLayout
 {
-    public static Size PreferredSize(string mode, bool showCommitBar, float dpiScale)
+    public static Size PreferredSize(string mode, bool showCommitBar, float dpiScale, string ramStyle = "bar")
     {
         var normalized = NormalizeMode(mode);
+        var style = NormalizeRamStyle(ramStyle);
         var logicalWidth = normalized switch { "mini" => 240, "expanded" => 380, _ => 320 };
         var scale = NormalizeScale(dpiScale);
         var widthPx = ScalePx(logicalWidth, scale);
         var generousProbe = ComputeCore(normalized, widthPx, ScalePx(4000, scale), scale,
-            normalized != "mini" && showCommitBar);
+            normalized != "mini" && showCommitBar, style);
         var logicalContentBottom = (int)Math.Ceiling(generousProbe.ContentBottom / scale);
         var logicalHeight = logicalContentBottom + WidgetLayoutMetrics.BottomMargin;
         return new Size(widthPx, Math.Max(ScalePx(24, scale), ScalePx(logicalHeight, scale)));
     }
 
     public static WidgetLayoutPlan Compute(string mode, int clientWidth, int clientHeight, float dpiScale,
-        bool showCommitBar = true)
+        bool showCommitBar = true, string ramStyle = "bar")
     {
         var scale = NormalizeScale(dpiScale);
         var w = Math.Max(0, clientWidth);
         var h = Math.Max(0, clientHeight);
-        return ComputeCore(NormalizeMode(mode), w, h, scale, showCommitBar && NormalizeMode(mode) != "mini");
+        var modeNorm = NormalizeMode(mode);
+        return ComputeCore(modeNorm, w, h, scale, showCommitBar && modeNorm != "mini", NormalizeRamStyle(ramStyle));
     }
 
     internal static string NormalizeMode(string? mode) =>
         mode is "mini" or "expanded" ? mode : "compact";
+
+    internal static string NormalizeRamStyle(string? ramStyle) =>
+        ramStyle == "donut" ? "donut" : "bar";
 
     private static float NormalizeScale(float dpiScale) =>
         float.IsNaN(dpiScale) || float.IsInfinity(dpiScale) ? 1f : Math.Clamp(dpiScale, 0.5f, 4f);
@@ -101,7 +111,7 @@ internal static class WidgetLayout
     private static int ScalePx(int logical, float scale) => (int)Math.Round(logical * scale);
 
     private static WidgetLayoutPlan ComputeCore(string mode, int clientWidth, int clientHeight,
-        float scale, bool showCommitBar)
+        float scale, bool showCommitBar, string ramStyle)
     {
         const int padLogical = WidgetLayoutMetrics.Pad;
         var pad = ScalePx(padLogical, scale);
@@ -116,12 +126,40 @@ internal static class WidgetLayout
             return new Rectangle(pad, clampedY, Math.Clamp(width, 0, innerW), rectH);
         }
 
-        var headerLeft = Fit(ScalePx(padLogical, scale), WidgetLayoutMetrics.HeaderH, half);
-        var freeRect = new Rectangle(headerLeft.Right, headerLeft.Y, Math.Max(0, innerW - half), headerLeft.Height);
+        var headerWidth = Math.Max(0, innerW * 3 / 5);
+        var headerLeft = Fit(ScalePx(padLogical, scale), WidgetLayoutMetrics.HeaderH, headerWidth);
+        var freeRect = new Rectangle(headerLeft.Right, headerLeft.Y, Math.Max(0, innerW - headerWidth), headerLeft.Height);
         var y = headerLeft.Bottom + ScalePx(WidgetLayoutMetrics.GapAfterHeader, scale);
 
-        var ramGauge = Fit(y, WidgetLayoutMetrics.RamGaugeH, innerW);
-        y = ramGauge.Bottom + ScalePx(showCommitBar ? 4 : WidgetLayoutMetrics.SectionGap, scale);
+        var ramGauge = Rectangle.Empty;
+        var ramDonut = Rectangle.Empty;
+        var ramSummary = Rectangle.Empty;
+        if (ramStyle == "donut")
+        {
+            if (mode == "mini")
+            {
+                var side = ScalePx(WidgetLayoutMetrics.RamDonutMiniSize, scale);
+                ramDonut = Fit(y, WidgetLayoutMetrics.RamDonutMiniSize, side);
+                var textX = ramDonut.Right + ScalePx(6, scale);
+                var textW = Math.Max(0, clientWidth - pad - textX);
+                ramSummary = new Rectangle(textX, ramDonut.Y, textW, ramDonut.Height);
+            }
+            else
+            {
+                var side = ScalePx(WidgetLayoutMetrics.RamDonutCompactSize, scale);
+                var ringX = Math.Max(pad, (clientWidth - side) / 2);
+                ringX = Math.Min(ringX, Math.Max(pad, clientWidth - pad - side));
+                ramDonut = Fit(y, WidgetLayoutMetrics.RamDonutCompactSize, side) with { X = ringX };
+                ramSummary = Fit(ramDonut.Bottom + ScalePx(3, scale), WidgetLayoutMetrics.CpuLineH, innerW);
+            }
+            y = Math.Max(ramDonut.Bottom, ramSummary.Bottom) +
+                ScalePx(showCommitBar ? 4 : WidgetLayoutMetrics.SectionGap, scale);
+        }
+        else
+        {
+            ramGauge = Fit(y, WidgetLayoutMetrics.RamGaugeH, innerW);
+            y = ramGauge.Bottom + ScalePx(showCommitBar ? 4 : WidgetLayoutMetrics.SectionGap, scale);
+        }
 
         var commitLine = Rectangle.Empty;
         var commitGauge = Rectangle.Empty;
@@ -188,7 +226,8 @@ internal static class WidgetLayout
 
         var contentBottom = 0;
         var plan = new WidgetLayoutPlan(headerLeft, freeRect, ramGauge, commitLine, commitGauge,
-            cpuLine, cpuGauge, diskLine, diskGauge, h1Label, h1Plot, h2Label, h2Plot, topHeader, topRows, 0);
+            cpuLine, cpuGauge, diskLine, diskGauge, h1Label, h1Plot, h2Label, h2Plot, topHeader, topRows, 0,
+            ramDonut, ramSummary);
         foreach (var r in plan.NonEmptyRects())
             if (r.Bottom > contentBottom) contentBottom = r.Bottom;
 

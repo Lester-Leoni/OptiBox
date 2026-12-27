@@ -190,6 +190,22 @@ public sealed record ProcessRow(int Pid, string Name, long WorkingSetBytes, long
 /// user are listed as terminable; system-critical images are refused before any handle is opened.
 /// Termination is done in-process without elevation (asInvoker), re-verifying PID + name +
 /// start time to close the PID-reuse race.</summary>
+public enum ProcessSortOrder
+{
+    WorkingSet,
+    PrivateBytes,
+}
+
+/// <summary>Minimal abstraction for graceful window close: deliberately has NO Kill method,
+/// so graceful close can never fall back to forced termination.</summary>
+internal interface IGracefulProcess : IDisposable
+{
+    string Name { get; }
+    DateTime? StartTimeUtc { get; }
+    bool CloseMainWindow();
+    bool WaitForExit(int milliseconds);
+}
+
 public static class ProcessService
 {
     /// <summary>Images that must never be terminated from here: killing them bugchecks or
@@ -212,7 +228,7 @@ public static class ProcessService
         return ProtectedNames.Contains(stem);
     }
 
-    public static IReadOnlyList<ProcessRow> List(int max = 300)
+    public static IReadOnlyList<ProcessRow> List(int max = 300, ProcessSortOrder sort = ProcessSortOrder.WorkingSet)
     {
         var rows = new List<ProcessRow>();
         Process[] all;
@@ -233,7 +249,10 @@ public static class ProcessService
             catch { /* process exited while enumerating */ }
             finally { p.Dispose(); }
         }
-        return rows.OrderByDescending(r => r.WorkingSetBytes).ThenBy(r => r.Name, StringComparer.OrdinalIgnoreCase)
+        var ordered = sort == ProcessSortOrder.PrivateBytes
+            ? rows.OrderByDescending(r => r.PrivateBytes).ThenByDescending(r => r.WorkingSetBytes)
+            : rows.OrderByDescending(r => r.WorkingSetBytes).ThenByDescending(r => r.PrivateBytes);
+        return ordered.ThenBy(r => r.Name, StringComparer.OrdinalIgnoreCase)
             .Take(Math.Clamp(max, 1, 2000)).ToArray();
     }
 
@@ -297,5 +316,85 @@ public static class ProcessService
         {
             proc?.Dispose();
         }
+    }
+
+    /// <summary>Plan v3 S2: polite close ONLY — CloseMainWindow + WaitForExit, never Kill.
+    /// Re-verifies PID + image name + StartTimeUtc (within 1 s) before asking to close.</summary>
+    public static (bool Ok, string Detail) CloseGracefully(int pid, string expectedName,
+        DateTime? expectedStartUtc, int gracefulTimeoutMs = 4000) =>
+        CloseGracefullyCore(pid, expectedName, expectedStartUtc, gracefulTimeoutMs, OpenGracefulProcess);
+
+    internal static (bool Ok, string Detail) CloseGracefullyCore(int pid, string expectedName,
+        DateTime? expectedStartUtc, int gracefulTimeoutMs, Func<int, IGracefulProcess?> openProcess)
+    {
+        if (pid <= 0 || pid == Environment.ProcessId)
+            return (false, Loc.Tr("Нельзя завершить этот процесс."));
+        if (IsProtectedName(expectedName))
+            return (false, Loc.Tr($"Процесс «{expectedName}» защищён: его завершение небезопасно для Windows."));
+
+        var timeout = Math.Clamp(gracefulTimeoutMs, 250, 60_000);
+        IGracefulProcess? proc;
+        try
+        {
+            proc = openProcess(pid);
+        }
+        catch (ArgumentException)
+        {
+            return (true, Loc.Tr("Процесс уже завершён."));
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            return (false, Loc.Tr($"Не удалось завершить процесс: {ex.Message}"));
+        }
+
+        if (proc is null) return (true, Loc.Tr("Процесс уже завершён."));
+        using (proc)
+        {
+            try
+            {
+                if (!string.Equals(proc.Name, expectedName, StringComparison.OrdinalIgnoreCase))
+                    return (false, Loc.Tr("PID уже принадлежит другому процессу — обновите список."));
+                if (expectedStartUtc is { } seen)
+                {
+                    if (proc.StartTimeUtc is not { } liveStart)
+                        return (false, Loc.Tr("Нет доступа к сведениям о процессе — завершение отменено."));
+                    if (Math.Abs((liveStart - seen).TotalSeconds) > 1)
+                        return (false, Loc.Tr("Процесс был перезапущен с тем же PID — обновите список."));
+                }
+
+                bool closeSent;
+                try { closeSent = proc.CloseMainWindow(); }
+                catch { closeSent = false; }
+                if (!closeSent)
+                    return (false, Loc.Tr($"У процесса «{expectedName}» нет открытого главного окна для мягкого закрытия. Принудительное завершение не выполнялось."));
+
+                if (!proc.WaitForExit(timeout))
+                    return (false, Loc.Tr("Процесс не закрылся мягко (возможно, ждёт сохранения или диалога). Принудительное завершение не выполнялось."));
+                return (true, Loc.Tr($"Процесс «{expectedName}» (PID {pid}) завершён."));
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
+            {
+                return (false, Loc.Tr($"Не удалось завершить процесс: {ex.Message}"));
+            }
+        }
+    }
+
+    private static IGracefulProcess? OpenGracefulProcess(int pid) =>
+        new ProcessGracefulAdapter(Process.GetProcessById(pid));
+
+    private sealed class ProcessGracefulAdapter(Process process) : IGracefulProcess
+    {
+        public string Name => SafeName(process);
+        public DateTime? StartTimeUtc
+        {
+            get { try { return process.StartTime.ToUniversalTime(); } catch { return null; } }
+        }
+        public bool CloseMainWindow() => process.CloseMainWindow();
+        public bool WaitForExit(int milliseconds)
+        {
+            try { return process.WaitForExit(milliseconds); }
+            catch (InvalidOperationException) { return true; }
+        }
+        public void Dispose() => process.Dispose();
     }
 }

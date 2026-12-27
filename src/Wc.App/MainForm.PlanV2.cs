@@ -142,6 +142,26 @@ public sealed partial class MainForm
                 ShowFromTray();
                 Activate();
             };
+            _widget.SettingsChanged += next =>
+            {
+                _settings.Widget = next.Normalized();
+                SaveSettings();
+            };
+            _widget.HighMemoryAlert += text =>
+            {
+                try
+                {
+                    OnUi(() =>
+                    {
+                        try
+                        {
+                            _tray.ShowBalloonTip(10_000, Loc.Tr("OptiBox Pulse: высокая нагрузка памяти"), text, ToolTipIcon.Warning);
+                        }
+                        catch { /* tray balloon can fail when explorer is restarting */ }
+                    });
+                }
+                catch { /* widget must never fail on notification plumbing */ }
+            };
             _widget.FormClosed += (_, _) => SyncWidgetUi();
             _widget.PlaceAt(_settings.Widget.X, _settings.Widget.Y);
         }

@@ -164,6 +164,18 @@ public sealed class WidgetSettings
     /// <summary>W1: hide the widget while a full-screen app is in front.</summary>
     public bool HideFullscreen { get; set; } = true;
 
+    /// <summary>Plan v3 S2: "bar" (two-segment bar) or "donut" (ring + summary).</summary>
+    public string RamStyle { get; set; } = "bar";
+    public bool ShowCommitBar { get; set; } = true;
+    /// <summary>60 or 600 seconds; sampling is 1 Hz so history is capped at 600 points.</summary>
+    public int HistoryWindowSeconds { get; set; } = 60;
+    /// <summary>Opt-in balloon notification for sustained high RAM/commit (off by default).</summary>
+    public bool NotifyHighMemory { get; set; }
+    public int HighRamNotifyPercent { get; set; } = 90;
+    public int HighCommitNotifyPercent { get; set; } = 92;
+    /// <summary>Process image names (no paths) allowed to stay on top in fullscreen.</summary>
+    public string[] HideFullscreenWhitelist { get; set; } = [];
+
     public WidgetSettings Normalized() => new()
     {
         Enabled = Enabled,
@@ -174,7 +186,39 @@ public sealed class WidgetSettings
         Y = Y < -1 ? -1 : Y,
         Hotkey = Status.WidgetHotkeys.Normalize(Hotkey),
         HideFullscreen = HideFullscreen,
+        RamStyle = RamStyle == "donut" ? "donut" : "bar",
+        ShowCommitBar = ShowCommitBar,
+        HistoryWindowSeconds = HistoryWindowSeconds == 600 ? 600 : 60,
+        NotifyHighMemory = NotifyHighMemory,
+        HighRamNotifyPercent = Math.Clamp(HighRamNotifyPercent, 80, 95),
+        HighCommitNotifyPercent = Math.Clamp(HighCommitNotifyPercent, 80, 98),
+        HideFullscreenWhitelist = NormalizeWhitelist(HideFullscreenWhitelist),
     };
+
+    /// <summary>Image names only (1..64 chars, ASCII letters/digits/_-., optional .exe suffix,
+    /// non-empty stem). Rejects paths, spaces, wildcards and non-ASCII lookalikes; deduplicates
+    /// case-insensitively and caps the list at 32 entries.</summary>
+    public static string[] NormalizeWhitelist(IEnumerable<string>? items)
+    {
+        if (items is null) return [];
+        var result = new List<string>();
+        foreach (var raw in items)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) continue;
+            var s = raw.Trim();
+            if (s.Length is < 1 or > 64) continue;
+            var stem = s.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? s[..^4] : s;
+            if (stem.Length == 0 || !IsAsciiAlnum(stem[0])) continue;
+            if (!s.All(c => IsAsciiAlnum(c) || c is '_' or '-' or '.')) continue;
+            if (result.Contains(s, StringComparer.OrdinalIgnoreCase)) continue;
+            result.Add(s);
+            if (result.Count >= 32) break;
+        }
+        return result.ToArray();
+    }
+
+    private static bool IsAsciiAlnum(char c) =>
+        (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
 }
 
 /// <summary>Load/save of <see cref="AppSettings"/>. Corrupt file never blocks the app:

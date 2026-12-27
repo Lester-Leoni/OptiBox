@@ -217,7 +217,7 @@ public static class ConfigProfileService
             NotifyLowDisk = p.NotifyLowDisk,
             NotifyUpdates = p.NotifyUpdates,
             FeatureFlags = p.FeatureFlags,
-            Widget = p.Widget,
+            Widget = (p.Widget ?? new WidgetSettings()).Normalized(),
             StartWithWindows = current.StartWithWindows,
             PrivacyProfileSession = current.PrivacyProfileSession,
             InstalledUtc = current.InstalledUtc,
@@ -262,7 +262,21 @@ public static class ConfigProfileService
         Add("Флаг: Sysprep (только VM)", a.FeatureFlags.EnableSysprep, b.FeatureFlags.EnableSysprep);
         Add("Виджет: горячая клавиша", a.Widget.Hotkey, b.Widget.Hotkey);
         Add("Виджет: поверх всех окон", a.Widget.TopMost, b.Widget.TopMost);
+        Add("Виджет: стиль диаграммы ОЗУ", a.Widget.RamStyle, b.Widget.RamStyle);
+        Add("Виджет: полоса Commit Charge", a.Widget.ShowCommitBar, b.Widget.ShowCommitBar);
+        Add("Виджет: окно истории, с", a.Widget.HistoryWindowSeconds, b.Widget.HistoryWindowSeconds);
+        Add("Виджет: уведомления о высокой памяти", a.Widget.NotifyHighMemory, b.Widget.NotifyHighMemory);
+        Add("Виджет: порог уведомления ОЗУ, %", a.Widget.HighRamNotifyPercent, b.Widget.HighRamNotifyPercent);
+        Add("Виджет: порог уведомления Commit, %", a.Widget.HighCommitNotifyPercent, b.Widget.HighCommitNotifyPercent);
+        Add("Виджет: белый список fullscreen", WhitelistPreview(a.Widget.HideFullscreenWhitelist),
+            WhitelistPreview(b.Widget.HideFullscreenWhitelist));
         return changes.ToArray();
+    }
+
+    private static string WhitelistPreview(string[]? items)
+    {
+        var joined = string.Join(", ", items ?? []);
+        return joined.Length <= 240 ? joined : joined[..240] + "…";
     }
 
     private static string Show(object? value) => value switch

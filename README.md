@@ -30,6 +30,7 @@ OptiBox opens in **Simple mode** (*Maintenance*) for everyday upkeep:
 A toggle in the top bar switches to **Advanced mode** (remembered between runs):
 
 - **System** — per-volume space, hardware summary, status cards, large-file and duplicate finder.
+- **OptiBox Pulse widget** — non-activating (`WS_EX_NOACTIVATE`) overlay with a two-segment RAM bar (used + available, cache explained in tooltip, never double-counted), Commit Charge bar, bar/donut styles, 60 s / 10 min area history, click-to-open top-50 private-memory consumers with graceful close only (never forced kill), optional hysteresis memory alerts and a fullscreen app whitelist.
 - **Cleaning rules** — 75 declarative rules (system/user temp, crash dumps, GPU shader caches, Windows Update/Delivery Optimization caches, browsers, messengers, game launchers, developer/IDE caches) with per-file preview and exclusions.
 - **Privacy** — 61 reversible registry/service/scheduled-task rules (telemetry, ads, AI features, browser policies, repair rules) plus drift checking after Windows updates.
 - **Customization** — 24 reversible Explorer, taskbar, desktop, and system toggles.
