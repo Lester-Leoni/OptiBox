@@ -205,6 +205,10 @@ public static class InstallSnapshotCapture
         Add("roaming", Environment.SpecialFolder.ApplicationData, "appdata-top", noise);
         Add("local", Environment.SpecialFolder.LocalApplicationData, "appdata-top", noise);
         Add("common-start", Environment.SpecialFolder.CommonPrograms, "shortcuts");
+        // Per-user Start Menu (SpecialFolder.Programs) is skipped as a full AppData root because
+        // "Microsoft\Windows" is system noise; track ONLY its .lnk files here (never directories),
+        // so per-user non-elevated installers still show new shortcuts in diff (Plan v3 S11 prep).
+        Add("user-start", Environment.SpecialFolder.Programs, "shortcuts");
         Add("common-desktop", Environment.SpecialFolder.CommonDesktopDirectory, "shortcuts");
         return list;
     }

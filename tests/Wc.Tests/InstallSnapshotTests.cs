@@ -347,6 +347,27 @@ public sealed class InstallSnapshotTests
         s.ComputeDiff().AddedRootFolders.Select(x => x.FullPath);
 
     [Fact]
+    public void FixedRoots_IncludesUserStartAsShortcutsOnlyRoot()
+    {
+        var roots = InstallSnapshotCapture.FixedRoots();
+        var userStart = roots.FirstOrDefault(r => r.RootId == "user-start");
+        Assert.NotNull(userStart);
+        Assert.Equal("shortcuts", userStart!.Kind);
+        Assert.Equal(Environment.GetFolderPath(Environment.SpecialFolder.Programs), userStart.Path);
+    }
+
+    [Fact]
+    public void ComputeDiff_UserStartShortcut_IsFileDeltaNotCleanupFolder()
+    {
+        var us = new SnapshotRootInfo("user-start", @"C:\Users\u\AppData\Roaming\Microsoft\Windows\Start Menu\Programs", "shortcuts", []);
+        var before = Snap("b", [us], [], []);
+        var after = Snap("a", [us], [F("user-start", "TestV3Installer.lnk", 900)], dirs: []);
+        var diff = InstallSnapshotDiff.ComputeDiff(before, after);
+        Assert.Contains(diff.AddedFiles, f => f.RootId == "user-start" && f.RelativePath == "TestV3Installer.lnk");
+        Assert.Empty(diff.AddedRootFolders); // shortcuts roots never record directories -> never cleanup candidates
+    }
+
+    [Fact]
     public void S7Strings_AreTranslatedWithoutDuplicateKeys()
     {
         Assert.Equal("New folders", Loc.TranslateFor(UiLanguage.English, "Новые папки"));
