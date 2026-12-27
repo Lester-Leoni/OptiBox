@@ -16,6 +16,8 @@ public static class WingetBundleService
 
     public static string BuildExportJson(IEnumerable<string> wingetIds, string source = "winget")
     {
+        if (!string.Equals(source, "winget", StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("Only the winget community source is supported.", nameof(source));
         var ids = (wingetIds ?? [])
             .Select(x => (x ?? "").Trim())
             .Where(x => IdPattern.IsMatch(x))
@@ -23,14 +25,19 @@ public static class WingetBundleService
             .OrderBy(x => x, StringComparer.OrdinalIgnoreCase)
             .Take(MaxPackages)
             .ToArray();
-        var doc = new
+        var doc = new Dictionary<string, object>
         {
-            CreationDate = DateTime.UtcNow.ToString("O"),
-            Sources = new[]
+            ["$schema"] = "https://aka.ms/winget-packages.schema.2.0.json",
+            ["CreationDate"] = DateTime.UtcNow.ToString("O"),
+            ["Sources"] = new[]
             {
                 new
                 {
-                    SourceDetails = new { Name = source },
+                    SourceDetails = new
+                    {
+                        Name = "winget", Identifier = "Microsoft.Winget.Source_8wekyb3d8bbwe",
+                        Argument = "https://cdn.winget.microsoft.com/cache", Type = "Microsoft.PreIndexed.Package",
+                    },
                     Packages = ids.Select(id => new { PackageIdentifier = id }).ToArray(),
                 },
             },

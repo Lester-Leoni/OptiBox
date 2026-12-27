@@ -228,7 +228,7 @@ public static class SafeFileOps
     private const int ErrorFileExists = 80;
     private const int ErrorAlreadyExists = 183;
 
-    private static SafeFileHandle CreateNewNoFollow(string tmpPath)
+    internal static SafeFileHandle CreateNewNoFollow(string tmpPath)
     {
         var h = CreateFileW(tmpPath, GenericWrite | Synchronize, ShareNone, IntPtr.Zero,
             CreateNew, FileAttributeNormal | FlagOpenReparsePoint | FlagWriteThrough, IntPtr.Zero);
@@ -329,18 +329,13 @@ public static class SafeFileOps
         using var fs = OpenLocalRead(path);
         if (fs.Length > maxBytes)
             throw new IOException($"File exceeds maximum allowed size ({maxBytes} bytes).");
-        using var ms = new MemoryStream(capacity: (int)Math.Min(Math.Max(fs.Length, 0), Math.Min(maxBytes, 64 * 1024)));
-        var buffer = new byte[16 * 1024];
-        long total = 0;
-        int read;
-        while ((read = fs.Read(buffer, 0, buffer.Length)) > 0)
-        {
-            total += read;
-            if (total > maxBytes)
-                throw new IOException($"File grew past maximum allowed size ({maxBytes} bytes).");
-            ms.Write(buffer, 0, read);
-        }
-        return ms.ToArray();
+        // Avoid a growing MemoryStream and its full-size duplicate for stable files.
+        var length = fs.Length;
+        if (length > maxBytes || length > Array.MaxLength) throw new IOException("File too large.");
+        var bytes = new byte[(int)length];
+        fs.ReadExactly(bytes);
+        if (fs.ReadByte() == -1) return bytes;
+        throw new IOException("File changed during read.");
     }
 
     public static string ReadAllTextNoFollowLimited(string path, long maxBytes, Encoding? encoding = null) =>

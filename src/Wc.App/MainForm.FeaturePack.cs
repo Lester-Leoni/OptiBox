@@ -9,6 +9,8 @@ namespace Wc.App;
 
 public sealed partial class MainForm
 {
+    private CancellationTokenSource? _diskScan;
+
     private Control BuildFeaturePackCard()
     {
         var card = MakeToolCard(
@@ -20,13 +22,13 @@ public sealed partial class MainForm
 
         var btnExtensions = SysButton(Loc.Tr("Расширения браузеров"), false, WcIconKind.Search);
         var btnVacuum = SysButton(Loc.Tr("Сжать БД браузеров (VACUUM)"), false, WcIconKind.Clean);
-        var btnDiskTypes = SysButton(Loc.Tr("Типы и топ-100 файлов…"), false, WcIconKind.Dashboard);
+        var btnDiskTypes = SysButton(Loc.Tr("Типы и топ-10 файлов…"), false, WcIconKind.Dashboard);
         var btnShortcuts = SysButton(Loc.Tr("Битые ярлыки…"), false, WcIconKind.Clean);
         var btnBoot = SysButton(Loc.Tr("Время загрузки (Event 100)"), false, WcIconKind.Diagnostics);
         var btnShellEx = SysButton(Loc.Tr("Расширения Проводника"), false, WcIconKind.Settings);
         var btnHardening = SysButton(Loc.Tr("Защита сети и Firewall"), false, WcIconKind.Guard);
         var btnOneDrive = SysButton(Loc.Tr("Статус OneDrive"), false, WcIconKind.Search);
-        var btnBundle = SysButton(Loc.Tr("Экспорт бандла WinGet…"), false, WcIconKind.Apps);
+        var btnBundle = SysButton(Loc.Tr("Экспорт всего каталога WinGet…"), false, WcIconKind.Apps);
         var btnUnattend = SysButton(Loc.Tr("Шаблон autounattend.xml…"), false, WcIconKind.Settings);
         var btnPicker = SysButton(Loc.Tr("Прицел окна (3 с)…"), false, WcIconKind.Search);
 
@@ -42,10 +44,12 @@ public sealed partial class MainForm
             });
         });
 
-        btnVacuum.Click += async (_, _) => await RunSysUi(async () =>
+        btnVacuum.Click += async (_, _) => await RunToolAsync(btnVacuum, async () =>
         {
             var dbs = await Task.Run(BrowserDatabaseVacuumService.DiscoverDatabases);
             if (dbs.Count == 0) { OnUi(() => status.Text = Loc.Tr("Не найдено баз данных закрытых браузеров для сжатия.")); return; }
+            if (!ConfirmHomeAction(Loc.Tr("Сжать перечисленные базы закрытых браузеров?") + Environment.NewLine
+                + string.Join(Environment.NewLine, dbs.Select(d => d.DbPath)))) return;
             var results = await Task.Run(() => dbs.Select(d => BrowserDatabaseVacuumService.VacuumFile(d.DbPath, d.ProcessName)).ToArray());
             var ok = results.Count(r => r.Ok);
             var saved = results.Where(r => r.Ok).Sum(r => Math.Max(0, r.BytesBefore - r.BytesAfter));
@@ -53,18 +57,33 @@ public sealed partial class MainForm
             {
                 status.Text = Loc.Tr($"БД браузеров: сжато {ok} из {results.Length}, сэкономлено {ByteSize.Format(saved)}.");
                 SysLog(status.Text);
-                foreach (var r in results.Where(x => !x.Ok).Take(10))
+                foreach (var r in results.Where(x => !x.Ok))
                     SysLog($"  [SKIP] {Path.GetFileName(r.Path)}: {r.Detail}");
             });
         });
 
         btnDiskTypes.Click += async (_, _) => await RunSysUi(async () =>
         {
-            using var fbd = new FolderBrowserDialog { Description = Loc.Tr("Выберите папку для анализа типов и топ-100 больших файлов") };
+            if (_diskScan is not null) { _diskScan.Cancel(); return; }
+            using var fbd = new FolderBrowserDialog { Description = Loc.Tr("Выберите папку для анализа файлов") };
             if (fbd.ShowDialog(this) != DialogResult.OK) return;
-            var res = await Task.Run(() => DiskInsightService.Scan(fbd.SelectedPath));
+            var path = fbd.SelectedPath;
+            using var cts = new CancellationTokenSource();
+            _diskScan = cts;
+            var label = btnDiskTypes.Text;
+            btnDiskTypes.Text = Loc.Tr("Отменить анализ");
+            DiskInsightResult res;
+            try { res = await Task.Run(() => DiskInsightService.Scan(path, ct: cts.Token)); }
+            catch (OperationCanceledException) { SysLog(Loc.Tr("Анализ отменён.")); return; }
+            finally
+            {
+                _diskScan = null;
+                if (!btnDiskTypes.IsDisposed) btnDiskTypes.Text = label;
+            }
             OnUi(() =>
             {
+                if (res.Truncated) SysLog(Loc.Tr("Достигнут лимит файлов. Сканирование неполное."));
+                if (res.Unreadable > 0) SysLog(Loc.Tr($"Не удалось прочитать файлов или каталогов: {res.Unreadable}."));
                 SysLog(Loc.Tr($"Категории файлов (всего {res.FilesVisited} файлов, {ByteSize.Format(res.TotalBytes)}):"));
                 foreach (var c in res.Categories) SysLog($"  • {c.Category}: {c.Files} — {ByteSize.Format(c.Bytes)}");
                 SysLog(Loc.Tr("Топ-10 самых больших файлов:"));
@@ -100,8 +119,11 @@ public sealed partial class MainForm
             OnUi(() =>
             {
                 if (snap.BootTimeMs is null) { status.Text = snap.Error ?? Loc.Tr("Журнал Diagnostics-Performance недоступен."); SysLog(status.Text); return; }
-                status.Text = Loc.Tr($"Подсистема диагностики загрузки вернула: Boot={snap.BootTimeMs} мс, MainPath={snap.MainPathBootTimeMs ?? 0} мс, PostBoot={snap.BootPostBootTimeMs ?? 0} мс.");
+                static string Ms(int? ms) => ms is null ? Loc.Tr("н/д") : $"{ms} ms";
+                status.Text = $"Boot={Ms(snap.BootTimeMs)}, MainPath={Ms(snap.MainPathBootTimeMs)}, PostBoot={Ms(snap.BootPostBootTimeMs)}";
                 SysLog(status.Text);
+                if (snap.Error is not null) SysLog(snap.Error);
+                if (snap.SlowItems.Count > 0) SysLog(Loc.Tr("История разных загрузок: общее время по событиям, мс."));
                 foreach (var s in snap.SlowItems) SysLog($"  • [ID {s.EventId}] {s.Name}: {s.DegradationTimeMs} ms");
             });
         });
@@ -154,15 +176,15 @@ public sealed partial class MainForm
             using var sfd = new SaveFileDialog { Filter = "XML (*.xml)|*.xml", FileName = "autounattend.xml" };
             if (sfd.ShowDialog(this) != DialogResult.OK) return;
             var full = MessageBox.Show(this,
-                Loc.Tr("Нажмите «Да» для включения BypassNRO и отключения телеметрии в шаблоне autounattend.xml (или «Нет» для минимального шаблона локали)."),
+                Loc.Tr("Да — локаль, параметры OOBE, BypassNRO, политики телеметрии и облачного содержимого. Нет — только локаль."),
                 AppInfo.Name, MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
             if (full == DialogResult.Cancel) return;
             var locale = Loc.Code(Loc.Language) == "en" ? "en-US" : "ru-RU";
             var opts = new UnattendOptions(locale, locale,
-                SkipOobePrivacyPrompts: true,
+                SkipOobePrivacyPrompts: full == DialogResult.Yes,
                 DisableTelemetryPolicy: full == DialogResult.Yes,
                 DisableCloudContent: full == DialogResult.Yes,
-                BypassNro: full == DialogResult.Yes);
+                BypassNro: full == DialogResult.Yes) { LocaleOnly = full == DialogResult.No };
             var (ok, detail) = UnattendGenerator.Export(sfd.FileName, opts);
             status.Text = detail;
             SysLog((ok ? "" : "[ОШИБКА] ") + detail);

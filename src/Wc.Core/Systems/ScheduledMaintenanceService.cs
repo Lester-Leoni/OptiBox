@@ -27,20 +27,38 @@ public static class ScheduledMaintenanceService
             ? $"--cli maintenance run --preset {ScheduledPreset} --yes"
             : throw new InvalidOperationException("scheduled maintenance runs the safe preset only");
 
-    public static bool IsInstalled()
+    public static string CliRequired => Loc.Tr("Для расписания нужен CLI. Включите CLI или отключите расписание.");
+    public static bool NeedsTimer(bool checks, bool schedule) => checks || schedule;
+    internal enum TaskPresence { Unknown, Missing, Present }
+
+    public static bool IsInstalled() => Inspect() == TaskPresence.Present;
+
+    internal static TaskPresence Inspect()
     {
         var com = new List<object>();
         try
         {
             dynamic svc = Track((object)Connect(), com)!;
             dynamic root = Track((object)(svc.GetFolder("\\")), com)!;
-            dynamic folder = Track((object)(root.GetFolder(FolderName)), com)!;
-            dynamic task = Track((object?)(folder.GetTask(TaskName)), com)!;
-            return task is not null;
+            try
+            {
+                dynamic folder = Track((object)(root.GetFolder(FolderName)), com)!;
+                dynamic task = Track((object?)(folder.GetTask(TaskName)), com)!;
+                return task is null ? TaskPresence.Unknown : TaskPresence.Present;
+            }
+            catch (Exception ex) when (ex.HResult is unchecked((int)0x80070002) or unchecked((int)0x80070003))
+            { return TaskPresence.Missing; }
         }
-        catch { return false; }
+        catch { return TaskPresence.Unknown; }
         finally { ReleaseAll(com); }
     }
+
+    public static (bool Ok, string Detail) Configure(Settings.AppSettings settings, string exePath) =>
+        settings.ScheduledMaintenanceEnabled
+            ? settings.FeatureFlags.EnableCli
+                ? Install(exePath, ScheduledPreset, settings.ScheduledMaintenanceHour, settings.ScheduledMaintenanceDays)
+                : (false, CliRequired)
+            : Uninstall();
 
     public static (bool Ok, string Detail) Install(string exePath, string preset, int hour, int days = 1)
     {
@@ -107,33 +125,39 @@ public static class ScheduledMaintenanceService
 
     public static (bool Ok, string Detail) Uninstall()
     {
+        var result = RemoveConfirmed(Inspect, DeleteTask);
+        if (result.Ok) TryDeleteOwnFolder();
+        return result;
+    }
+
+    internal static (bool Ok, string Detail) RemoveConfirmed(Func<TaskPresence> inspect, Action delete)
+    {
         try
         {
-            if (!IsInstalled())
-            {
-                // Still clean an empty own folder if it remains; never report failure just because
-                // the task was already removed.
-                TryDeleteOwnFolder();
+            var state = inspect();
+            if (state == TaskPresence.Missing)
                 return (true, Loc.Tr("Плановая очистка уже была отключена — задача отсутствует."));
-            }
-            var com = new List<object>();
-            try
-            {
-                dynamic svc = Track((object)Connect(), com)!;
-                dynamic root = Track((object)(svc.GetFolder("\\")), com)!;
-                dynamic folder = Track((object)(root.GetFolder(FolderName)), com)!;
-                folder.DeleteTask(TaskName, 0);
-            }
-            finally { ReleaseAll(com); }
-            if (IsInstalled())
-                return (false, Loc.Tr("Планировщик Windows не подтвердил удаление задачи — задача всё ещё присутствует."));
-            TryDeleteOwnFolder();
+            if (state == TaskPresence.Unknown)
+                return (false, Loc.Tr("Не удалось проверить состояние задачи. Повторите проверку."));
+            delete();
+            if (inspect() != TaskPresence.Missing)
+                return (false, Loc.Tr("Планировщик не подтвердил удаление задачи."));
             return (true, Loc.Tr("Плановая очистка отключена, задача удалена."));
         }
-        catch (Exception ex)
+        catch (Exception ex) { return (false, Loc.Tr($"Не удалось удалить задачу Планировщика: {ex.Message}")); }
+    }
+
+    private static void DeleteTask()
+    {
+        var com = new List<object>();
+        try
         {
-            return (false, Loc.Tr($"Не удалось удалить задачу Планировщика: {ex.Message}"));
+            dynamic svc = Track((object)Connect(), com)!;
+            dynamic root = Track((object)(svc.GetFolder("\\")), com)!;
+            dynamic folder = Track((object)(root.GetFolder(FolderName)), com)!;
+            folder.DeleteTask(TaskName, 0);
         }
+        finally { ReleaseAll(com); }
     }
 
     private static void TryDeleteOwnFolder()
@@ -172,13 +196,16 @@ public static class ScheduledMaintenanceService
 
     public static string StatePath => StatePathOverride ?? Path.Combine(WcPaths.LogDir(), "last-maintenance.json");
 
-    public static void RecordRun(string preset, int recycled, long recycledBytes)
+    public static void RecordRun(string preset, int recycled, long recycledBytes) =>
+        RecordRun(LastMaintenanceRun.Create("maintenance", preset, false, "ok", recycled, recycledBytes, false));
+
+    public static void RecordRun(LastMaintenanceRun run)
     {
         try
         {
             SafeFileOps.EnsureSafeDirectory(Path.GetDirectoryName(StatePath) ?? WcPaths.LogDir());
-            var run = new LastMaintenanceRun(DateTime.UtcNow, preset, recycled, recycledBytes);
-            SafeFileOps.WriteAllTextNoFollow(StatePath, System.Text.Json.JsonSerializer.Serialize(run));
+            var path = run.Source == "clean" ? StatePath + ".manual.json" : StatePath;
+            SafeFileOps.WriteAllTextNoFollow(path, System.Text.Json.JsonSerializer.Serialize(run));
         }
         catch { /* best-effort: the UI just will not show the last run */ }
     }
@@ -188,9 +215,8 @@ public static class ScheduledMaintenanceService
         try
         {
             if (!File.Exists(StatePath) || SafeFileOps.IsReparsePoint(StatePath)) return null;
-            using var fs = SafeFileOps.OpenLocalRead(StatePath);
-            using var reader = new StreamReader(fs, System.Text.Encoding.UTF8);
-            return System.Text.Json.JsonSerializer.Deserialize<LastMaintenanceRun>(reader.ReadToEnd());
+            return System.Text.Json.JsonSerializer.Deserialize<LastMaintenanceRun>(
+                SafeFileOps.ReadAllBytesNoFollowLimited(StatePath, 64 * 1024));
         }
         catch
         {
@@ -208,4 +234,31 @@ public static class ScheduledMaintenanceService
     }
 }
 
-public sealed record LastMaintenanceRun(DateTime Utc, string Preset, int Recycled, long RecycledBytes);
+public sealed record LastMaintenanceRun(DateTime Utc, string Preset, int Recycled, long RecycledBytes)
+{
+    public string? Source { get; init; }
+    public string? Mode { get; init; }
+    public string? Status { get; init; }
+    public int Permanent { get; init; }
+    public long FreedBytes { get; init; }
+    public bool Truncated { get; init; }
+
+    public static LastMaintenanceRun Create(string verb, string preset, bool permanent, string status,
+        int count, long bytes, bool truncated) =>
+        new(DateTime.UtcNow, preset, permanent ? 0 : count, permanent ? 0 : bytes)
+        {
+            Source = verb, Status = status, Mode = permanent ? "Permanent" : "Recycle",
+            Permanent = permanent ? count : 0, FreedBytes = permanent ? bytes : 0, Truncated = truncated,
+        };
+
+    public string Describe()
+    {
+        var when = Utc.ToLocalTime().ToString("yyyy-MM-dd HH:mm");
+        if (Source is null || Mode is null) return Loc.Tr($"Очистка {when}: источник и режим неизвестны.");
+        var detail = Mode == "Permanent"
+            ? Loc.Tr($"Удалено безвозвратно: {Permanent} ({ByteSize.Format(FreedBytes)}).")
+            : Loc.Tr($"В Корзину: {Recycled} ({ByteSize.Format(RecycledBytes)}).");
+        return $"{Source} · {when} · {Preset} · {Status} · {detail}" +
+            (Truncated ? " " + Loc.Tr("Сканирование неполное.") : "");
+    }
+}

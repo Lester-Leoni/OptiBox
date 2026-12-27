@@ -19,6 +19,7 @@ public sealed class SystemLoadWidget : Form
     private const int MaxHistoryPoints = 600;
 
     private readonly SystemLoadSampler _sampler = new();
+    private Task<SystemLoadSnapshot>? _sampleTask;
     private readonly System.Windows.Forms.Timer _timer = new() { Interval = 1000 };
     private readonly ContextMenuStrip _menu = new();
     private readonly ToolTip _toolTip = new() { InitialDelay = 400, ReshowDelay = 100, AutoPopDelay = 12000 };
@@ -425,9 +426,18 @@ public sealed class SystemLoadWidget : Form
 
     public void RefreshSample()
     {
+        if (_sampleTask is not null || IsDisposed || Disposing) return;
+        _ = RefreshSampleAsync();
+    }
+
+    private async Task RefreshSampleAsync()
+    {
         try
         {
-            _snapshot = _sampler.Sample();
+            _sampleTask = Task.Run(_sampler.Sample);
+            var snapshot = await _sampleTask;
+            if (IsDisposed || Disposing || (!Visible && !_hiddenForFullscreen)) return;
+            _snapshot = snapshot;
             _tick++;
             PushHistory(_snapshot);
             if ((_tick % 2 == 0 || _top.Count == 0))
@@ -441,6 +451,7 @@ public sealed class SystemLoadWidget : Form
         {
             // A failed sample must never take the widget down; the next tick retries.
         }
+        finally { _sampleTask = null; }
     }
 
     private void PushHistory(SystemLoadSnapshot s)
@@ -1002,7 +1013,9 @@ public sealed class SystemLoadWidget : Form
             _timer.Dispose();
             _menu.Dispose();
             _toolTip.Dispose();
-            _sampler.Dispose();
+            if (_sampleTask is { IsCompleted: false } active)
+                _ = active.ContinueWith(_ => _sampler.Dispose(), TaskScheduler.Default);
+            else _sampler.Dispose();
         }
         base.Dispose(disposing);
     }

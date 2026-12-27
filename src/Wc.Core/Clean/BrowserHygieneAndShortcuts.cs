@@ -154,7 +154,7 @@ public sealed record VacuumDbResult(string Path, bool Ok, long BytesBefore, long
 
 /// <summary>F3: compacts closed browser SQLite databases using Windows built-in winsqlite3.dll
 /// (zero external NuGet deps). Always verifies SQLite header, refuses running browsers, creates a
-/// backup copy, runs VACUUM, checks PRAGMA integrity_check == 'ok', and rolls back on failure.</summary>
+/// consistent backup, runs VACUUM and retains the backup on any post-backup failure.</summary>
 public static class BrowserDatabaseVacuumService
 {
     private static readonly byte[] SqliteMagic = "SQLite format 3\0"u8.ToArray();
@@ -215,7 +215,16 @@ public static class BrowserDatabaseVacuumService
         finally { foreach (var p in procs) p.Dispose(); }
     }
 
+    private static readonly SemaphoreSlim VacuumGate = new(1, 1);
+
     public static VacuumDbResult VacuumFile(string dbPath, string processName)
+    {
+        if (!VacuumGate.Wait(0)) return new(dbPath, false, 0, 0, Loc.Tr("Сжатие уже выполняется."));
+        try { return VacuumCore(dbPath, processName); }
+        finally { VacuumGate.Release(); }
+    }
+
+    internal static VacuumDbResult VacuumCore(string dbPath, string processName, Action? afterBackup = null)
     {
         if (string.IsNullOrWhiteSpace(dbPath) || !Path.IsPathFullyQualified(dbPath))
             return new(dbPath, false, 0, 0, Loc.Tr("Некорректный путь к базе данных."));
@@ -240,53 +249,103 @@ public static class BrowserDatabaseVacuumService
             return new(dbPath, false, 0, 0, ex.Message);
         }
 
-        var backupPath = dbPath + ".optibox-vacuum.bak";
+        var backupPath = $"{dbPath}.{Guid.NewGuid():N}.optibox-vacuum.bak";
+        bool created = false, keep = false;
+        IntPtr db = IntPtr.Zero;
         try
         {
-            if (SafeFileOps.IsReparsePoint(backupPath))
-                return new(dbPath, false, before, before, Loc.Tr("Резервная копия является ссылкой — сжатие отменено."));
-            SafeFileOps.WriteAllBytesNoFollow(backupPath, SafeFileOps.ReadAllBytesNoFollowLimited(dbPath, MaxDbBytes));
-
-            var (rc, err) = RunVacuumNative(dbPath);
-            if (rc != 0)
-            {
-                SafeFileOps.WriteAllBytesNoFollow(dbPath, SafeFileOps.ReadAllBytesNoFollowLimited(backupPath, MaxDbBytes));
-                return new(dbPath, false, before, before, Loc.Tr($"SQLite VACUUM не удался ({err}) — восстановлена резервная копия."));
-            }
+            using (SafeFileOps.CreateNewNoFollow(backupPath)) { created = true; }
+            Open(dbPath, out db);
+            Backup(db, backupPath);
+            keep = true;
+            afterBackup?.Invoke();
+            if (IsProcessRunning(processName)) throw new IOException(Loc.Tr("Браузер запущен."));
+            Execute(db, "PRAGMA busy_timeout=2000; VACUUM;");
+            CheckDatabase(db);
             var after = new FileInfo(dbPath).Length;
+            keep = false;
             return new(dbPath, true, before, after, Loc.Tr("База данных успешно сжата."));
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or DllNotFoundException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or DllNotFoundException
+            or EntryPointNotFoundException or InvalidOperationException)
         {
-            return new(dbPath, false, before, before, ex.Message);
+            var note = keep ? Loc.Tr($" Резервная копия сохранена: {backupPath}") : "";
+            return new(dbPath, false, before, before, ex.Message + note);
         }
         finally
         {
-            try { if (File.Exists(backupPath) && !SafeFileOps.IsReparsePoint(backupPath)) File.Delete(backupPath); } catch { }
+            if (db != IntPtr.Zero) _ = SqliteCloseV2(db);
+            if (created && !keep)
+            {
+                try { SafeFileOps.VerifyExistingTargetSafe(backupPath); File.Delete(backupPath); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException) { }
+            }
         }
     }
 
-    private static (int Rc, string Error) RunVacuumNative(string dbPath)
+    private static void Open(string path, out IntPtr db)
     {
-        var rc = SqliteOpenV2(dbPath, out var db, SqliteOpenReadWrite, IntPtr.Zero);
-        if (rc != 0 || db == IntPtr.Zero)
-        {
-            if (db != IntPtr.Zero) _ = SqliteCloseV2(db);
-            return (rc, $"open rc={rc}");
-        }
+        SafeFileOps.VerifyExistingTargetSafe(path);
+        var rc = SqliteOpenV2(path, out db, SqliteOpenReadWrite, IntPtr.Zero);
+        if (rc != 0 || db == IntPtr.Zero) throw new IOException($"SQLite open rc={rc}");
+    }
+
+    private static void Backup(IntPtr db, string path)
+    {
+        IntPtr dest = IntPtr.Zero;
         try
         {
-            rc = SqliteExec(db, "PRAGMA busy_timeout=2000; VACUUM;", IntPtr.Zero, IntPtr.Zero, out var errPtr);
-            if (rc != 0)
+            Open(path, out dest);
+            var backup = BackupInit(dest, "main", db, "main");
+            if (backup == IntPtr.Zero) throw new IOException("SQLite backup_init");
+            int rc, finish;
+            try
             {
-                var msg = errPtr != IntPtr.Zero ? Marshal.PtrToStringUTF8(errPtr) ?? "" : $"exec rc={rc}";
-                if (errPtr != IntPtr.Zero) SqliteFree(errPtr);
-                return (rc, msg);
+                // Bound restarts if another writer continuously changes the source.
+                var timer = Stopwatch.StartNew();
+                do { rc = BackupStep(backup, 128); }
+                while (rc == 0 && timer.Elapsed < TimeSpan.FromMinutes(2));
             }
-            return (0, "");
+            finally { finish = BackupFinish(backup); }
+            if (rc != 101 || finish != 0) throw new IOException($"SQLite backup rc={rc}/{finish}");
+            CheckDatabase(dest);
         }
-        finally { _ = SqliteCloseV2(db); }
+        finally { if (dest != IntPtr.Zero) _ = SqliteCloseV2(dest); }
     }
+
+    private static void CheckDatabase(IntPtr db)
+    {
+        var ok = false;
+        Execute(db, "PRAGMA quick_check;", (_, count, values, _) =>
+        {
+            ok = count == 1 && Marshal.PtrToStringUTF8(Marshal.ReadIntPtr(values)) == "ok";
+            return ok ? 0 : 1;
+        });
+        if (!ok) throw new IOException("SQLite quick_check");
+    }
+
+    private static void Execute(IntPtr db, string sql, RowCallback? callback = null)
+    {
+        var rc = SqliteExec(db, sql, callback, IntPtr.Zero, out var err);
+        try
+        {
+            if (rc != 0) throw new IOException($"SQLite rc={rc}: {Marshal.PtrToStringUTF8(err)}");
+        }
+        finally { if (err != IntPtr.Zero) SqliteFree(err); }
+    }
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate int RowCallback(IntPtr context, int count, IntPtr values, IntPtr names);
+
+    [DllImport("winsqlite3.dll", EntryPoint = "sqlite3_backup_init", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    private static extern IntPtr BackupInit(IntPtr dest, [MarshalAs(UnmanagedType.LPUTF8Str)] string to,
+        IntPtr src, [MarshalAs(UnmanagedType.LPUTF8Str)] string from);
+
+    [DllImport("winsqlite3.dll", EntryPoint = "sqlite3_backup_step", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    private static extern int BackupStep(IntPtr backup, int pages);
+
+    [DllImport("winsqlite3.dll", EntryPoint = "sqlite3_backup_finish", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    private static extern int BackupFinish(IntPtr backup);
 
     private const int SqliteOpenReadWrite = 0x00000002;
 
@@ -294,7 +353,7 @@ public static class BrowserDatabaseVacuumService
     private static extern int SqliteOpenV2([MarshalAs(UnmanagedType.LPUTF8Str)] string filename, out IntPtr ppDb, int flags, IntPtr zVfs);
 
     [DllImport("winsqlite3.dll", EntryPoint = "sqlite3_exec", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    private static extern int SqliteExec(IntPtr db, [MarshalAs(UnmanagedType.LPUTF8Str)] string sql, IntPtr callback, IntPtr arg, out IntPtr errMsg);
+    private static extern int SqliteExec(IntPtr db, [MarshalAs(UnmanagedType.LPUTF8Str)] string sql, RowCallback? callback, IntPtr arg, out IntPtr errMsg);
 
     [DllImport("winsqlite3.dll", EntryPoint = "sqlite3_close_v2", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     private static extern int SqliteCloseV2(IntPtr db);

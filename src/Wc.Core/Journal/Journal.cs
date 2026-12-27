@@ -48,12 +48,14 @@ public sealed class RevertJournal : IJournalSink
 {
     private static readonly byte[] Entropy = "OptiBox-RevertJournal-v1"u8.ToArray();
     private const int MaxSessions = 30;
+    internal const int MaxSessionBytes = 64 * 1024 * 1024;
 
     private readonly string _dir;
     private readonly JournalMac _mac;
     private readonly string _indexPath;
     private readonly bool _allowUnsignedFixture;
     private SessionFile? _current;
+    internal string ActiveCatalogEntry { get; set; } = "";
 
     /// <param name="mac">Integrity provider. Default = the machine key provider: the
     /// elevated agent signs and verifies strictly; a non-elevated process (UI journal
@@ -201,9 +203,11 @@ public sealed class RevertJournal : IJournalSink
             BeforeJson = beforeJson,
             AfterJson = intendedAfterJson,
             Status = "Pending",
+            CatalogEntryId = ActiveCatalogEntry,
         };
         session.Entries.Add(entry);
-        Persist(session);
+        try { Persist(session); }
+        catch { session.Entries.Remove(entry); throw; }
         return entry.Id.ToString();
     }
 
@@ -221,6 +225,7 @@ public sealed class RevertJournal : IJournalSink
     public void TagCatalogEntry(string catalogEntryId)
     {
         var session = RequireCurrent();
+        if (!session.Entries.Any(e => e.CatalogEntryId.Length == 0)) return;
         foreach (var e in session.Entries.Where(e => e.CatalogEntryId.Length == 0))
             e.CatalogEntryId = catalogEntryId;
         Persist(session);
@@ -235,13 +240,15 @@ public sealed class RevertJournal : IJournalSink
     {
         if (!_mac.CanSign && !_allowUnsignedFixture)
             throw new InvalidOperationException(Loc.Tr("подписанный журнал недоступен: сессия не записана"));
-        var json = JsonSerializer.Serialize(session);
-        var protectedBytes = ProtectedData.Protect(Encoding.UTF8.GetBytes(json), Entropy, DataProtectionScope.CurrentUser);
+        var json = JsonSerializer.SerializeToUtf8Bytes(session);
+        if (json.Length > MaxSessionBytes) throw new IOException(Loc.Tr("Превышен лимит размера журнала."));
+        var protectedBytes = ProtectedData.Protect(json, Entropy, DataProtectionScope.CurrentUser);
         // H-4: encrypt-then-MAC under the machine key; without a key (UI/dev) the
         // legacy DPAPI-only format is kept so display and tests keep working.
         var payload = _mac.Sign(protectedBytes) is { } mac
             ? JournalMac.BuildEnvelope(mac, protectedBytes)
             : protectedBytes;
+        if (payload.Length > MaxSessionBytes) throw new IOException(Loc.Tr("Превышен лимит размера журнала."));
         var path = Path.Combine(_dir, $"session-{session.SessionId:N}.wcj");
         Platform.SafeFileOps.WriteAllBytesNoFollow(path, payload);
     }
@@ -290,7 +297,7 @@ public sealed class RevertJournal : IJournalSink
                 reason = "redirected session file";
                 return false;
             }
-            if (!TryLoadCore(Platform.SafeFileOps.ReadAllBytesNoFollowLimited(path, 64L * 1024 * 1024), strict, out session, out reason)) return false;
+            if (!TryLoadCore(Platform.SafeFileOps.ReadAllBytesNoFollowLimited(path, MaxSessionBytes), strict, out session, out reason)) return false;
             if (session.SessionId != expectedId)
             {
                 reason = "session id mismatch (blob replay)";
@@ -319,13 +326,7 @@ public sealed class RevertJournal : IJournalSink
         if (!File.Exists(path)) throw new InvalidOperationException($"Journal session file not found: {sessionId}");
         if (Platform.SafeFileOps.IsReparsePoint(path))
             throw new InvalidOperationException($"Journal session is a reparse point: {sessionId}");
-        byte[] bytes;
-        using (var fs = Platform.SafeFileOps.OpenLocalRead(path))
-        using (var ms = new MemoryStream())
-        {
-            fs.CopyTo(ms);
-            bytes = ms.ToArray();
-        }
+        var bytes = Platform.SafeFileOps.ReadAllBytesNoFollowLimited(path, MaxSessionBytes);
         if (!TryLoadCore(bytes, strict: true, out var session, out var reason) || session.SessionId != sessionId)
             throw new InvalidOperationException($"Journal session is not trusted ({reason ?? "session id mismatch"}): {sessionId}");
         foreach (var (entryId, status) in list)

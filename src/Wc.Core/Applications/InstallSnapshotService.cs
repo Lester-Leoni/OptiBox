@@ -383,7 +383,9 @@ public sealed class InstallSnapshotStore
         WriteJson(Path.Combine(_dir, id + ".draft.json"), new InstallDraftDocument(id, before));
     }
 
-    public void Save(InstallTrackingSession session)
+    public void Save(InstallTrackingSession session) => Save(session, null);
+
+    public void Save(InstallTrackingSession session, InstallDiffResult? computed)
     {
         ArgumentNullException.ThrowIfNull(session);
         var id = NormalizeId(session.TrackingId);
@@ -392,19 +394,28 @@ public sealed class InstallSnapshotStore
             throw new IOException($"Snapshot session JSON exceeds {MaxFileBytes} bytes.");
         SafeFileOps.WriteAllBytesNoFollow(Path.Combine(_dir, id + ".json"), bytes);
 
-        var diff = session.ComputeDiff();
+        var diff = computed ?? session.ComputeDiff();
         var summary = new SnapshotSessionSummary(id, session.FinishedUtc, session.InstallerPath,
             session.InstallerSignature, session.StoppedEarly, diff.AddedRootFolders.Length);
         WriteJson(Path.Combine(_dir, id + ".meta.json"), summary);
 
-        // Remove draft after successful full write (our own draft file only).
+        DiscardDraft(id);
+        Rotate();
+    }
+
+    public void DiscardDraft(string trackingId)
+    {
+        var id = NormalizeId(trackingId);
+        var draft = Path.Combine(_dir, id + ".draft.json");
         try
         {
-            var draft = Path.Combine(_dir, id + ".draft.json");
-            if (File.Exists(draft) && !SafeFileOps.IsReparsePoint(draft)) File.Delete(draft);
+            if (File.Exists(draft) && !SafeFileOps.IsReparsePoint(draft))
+            {
+                SafeFileOps.VerifyExistingTargetSafe(draft);
+                File.Delete(draft);
+            }
         }
-        catch { }
-        Rotate();
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 
     public bool TryLoad(string trackingId, out InstallTrackingSession? session, out string? reason)

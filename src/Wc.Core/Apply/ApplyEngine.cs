@@ -316,6 +316,7 @@ public sealed class ApplyEngine
             {
                 try
                 {
+                    _journal.ActiveCatalogEntry = entry.Id;
                     var change = ApplyOp(cs, op);
                     executed.Add(new PlannedStep(op.Op, change.Target, change.Kind, change.Detail, change.IsError));
                 }
@@ -333,8 +334,8 @@ public sealed class ApplyEngine
                     executed.Add(new PlannedStep(op.Op, Describe(op), ChangeKind.Refused,
                         $"error: {ex.GetType().Name}: {ex.Message}", IsError: true));
                 }
+                finally { _journal.ActiveCatalogEntry = ""; }
             }
-            _journal.TagCatalogEntry(entry.Id);
 
             // M-11: for Defender policy entries the outcome must reflect the EFFECT,
             // not the registry write: Tamper Protection makes Windows ignore these
@@ -481,7 +482,7 @@ public sealed class ApplyEngine
         // Plan v2: reversible operations that record their own before/after JSON
         "knownfolder" => new Systems.KnownFolderRevertStep(
             JsonSerializer.Deserialize<Systems.KnownFolderData>(e.BeforeJson)!,
-            JsonSerializer.Deserialize<Systems.KnownFolderData>(e.AfterJson!)!),
+            ReadFolderPlan(e)),
         "doh" => new Network.DohRevertStep(
             JsonSerializer.Deserialize<Network.DohEntry[]>(e.BeforeJson) ?? [],
             JsonSerializer.Deserialize<Network.DohEntry[]>(e.AfterJson!) ?? []),
@@ -493,6 +494,15 @@ public sealed class ApplyEngine
             JsonSerializer.Deserialize<Systems.PowerPlanOpData>(e.AfterJson!)!),
         _ => throw new InvalidOperationException($"Unknown journalled op type: {e.OpType}"),
     };
+
+    private static Systems.KnownFolderData ReadFolderPlan(JournalEntry entry)
+    {
+        var after = JsonSerializer.Deserialize<Systems.KnownFolderData>(entry.AfterJson!)!;
+        // Before the move-plan marker, only a completed operation could prove that
+        // no files were moved. A pending or failed legacy move needs manual review.
+        return entry.Status == "Applied" && after.MoveRequested is null && after.Moved is null
+            ? after with { MoveRequested = false } : after;
+    }
 
     private static IRevertStep CreateDnsRevertStep(JournalEntry e)
     {

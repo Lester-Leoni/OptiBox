@@ -89,8 +89,7 @@ public static class DefaultAppsService
 public sealed record KnownFolderInfo(string Id, string Title, string CurrentPath);
 
 /// <summary>W12: relocation of user shell folders through SHSetKnownFolderPath (documented
-/// per-user API). The folder path is journaled before/after and revert restores it; files are
-/// not moved automatically (the UI says so honestly).</summary>
+/// per-user API). Persist the entire file plan before redirecting the shell folder.</summary>
 public static class FolderRelocationService
 {
     public static readonly IReadOnlyList<(string Id, string Title, Guid Guid)> Folders =
@@ -208,13 +207,26 @@ public static class FolderRelocationService
             return new Change(ChangeKind.Refused, $"knownfolder:{def.Id}",
                 Loc.Tr("Целевая папка не может быть вложена в исходную папку (или содержать её)."), null, isError: true);
 
-        try { SafeFileOps.EnsureSafeDirectory(fullTarget); }
-        catch (Exception ex) { throw new InvalidOperationException(Loc.Tr($"Не удалось подготовить целевую папку: {ex.Message}")); }
-
+        var plan = new List<KnownFolderMovedEntry>();
+        var skipped = 0;
+        if (moveFiles)
+        {
+            if (journal is null || !Directory.Exists(fullBefore) || SafeFileOps.IsReparsePoint(fullBefore))
+                throw new InvalidOperationException(Loc.Tr("Перенос файлов требует доступной исходной папки и журнала."));
+            skipped = PlanMoves(fullBefore, fullTarget, plan);
+        }
         var beforeData = new KnownFolderData(def.Id, before);
-        var afterData = new KnownFolderData(def.Id, fullTarget);
+        var afterData = new KnownFolderData(def.Id, fullTarget, moveFiles ? plan.ToArray() : null)
+            { MoveRequested = moveFiles };
+        var intended = JsonSerializer.Serialize(afterData);
         var entryId = journal?.RecordPending("knownfolder", $"knownfolder:{def.Id}",
-            JsonSerializer.Serialize(beforeData), $"move to {fullTarget}", JsonSerializer.Serialize(afterData));
+            JsonSerializer.Serialize(beforeData), $"move to {fullTarget}", intended);
+        try { SafeFileOps.EnsureSafeDirectory(fullTarget); }
+        catch (Exception ex)
+        {
+            if (entryId is not null) journal?.Complete(entryId, null, "Refused");
+            throw new InvalidOperationException(Loc.Tr($"Не удалось подготовить целевую папку: {ex.Message}"));
+        }
         var hr = setPath(def.Guid, fullTarget);
         var live = readPath(def.Guid);
         if (hr != 0 || !string.Equals(live, fullTarget, StringComparison.OrdinalIgnoreCase))
@@ -224,36 +236,38 @@ public static class FolderRelocationService
             live = readPath(def.Guid);
             if (live is not null && !string.Equals(live, before, StringComparison.OrdinalIgnoreCase))
             {
-                afterData = afterData with { Path = live };
+                afterData = afterData with { Path = live, Moved = null, MoveRequested = false };
                 if (entryId is not null) journal?.Complete(entryId, JsonSerializer.Serialize(afterData), "Applied");
                 return new Change(ChangeKind.Change, $"knownfolder:{def.Id}",
                     Loc.Tr($"Перенос папки применён частично (код 0x{hr:X8}); путь восстанавливается через откат."),
                     new KnownFolderRevertStep(beforeData, afterData), isError: true);
             }
-            if (entryId is not null) journal?.Complete(entryId, null, "Refused");
+            if (entryId is not null && live is not null) journal?.Complete(entryId, null, "Refused");
             return new Change(ChangeKind.Refused, $"knownfolder:{def.Id}",
                 Loc.Tr($"Windows отклонила перенос папки (код 0x{hr:X8})."), null, isError: true);
         }
 
-        var movedEntries = new List<KnownFolderMovedEntry>();
-        var moveResult = (MovedFiles: 0, Failed: 0, Skipped: 0, LimitReached: false);
-        string? moveError = null;
-        if (moveFiles && Directory.Exists(before) && !SafeFileOps.IsReparsePoint(before))
+        var moved = 0;
+        var failed = 0;
+        foreach (var item in plan)
         {
-            try { moveResult = MoveContents(before, fullTarget, movedEntries); }
-            catch (Exception ex) { moveError = ex.Message; moveResult = (movedEntries.Count, 1, 0, false); }
+            try
+            {
+                SafeFileOps.EnsureSafeDirectory(Path.GetDirectoryName(item.NewPath)!);
+                if (!Matches(item, item.OriginalPath)) { failed++; continue; }
+                File.Move(item.OriginalPath, item.NewPath);
+                moved++;
+            }
+            catch (Exception ex) when (IsMoveFailure(ex)) { failed++; }
         }
-        afterData = afterData with { Moved = movedEntries.Count > 0 ? movedEntries.ToArray() : null };
-        if (entryId is not null) journal?.Complete(entryId, JsonSerializer.Serialize(afterData), "Applied");
-        var moveNote = !moveFiles
+        // Keep the original plan even after a partial move. On retry both locations are reconciled.
+        if (entryId is not null) journal?.Complete(entryId, intended, "Applied");
+        var note = !moveFiles
             ? Loc.Tr(" Файлы не переносились (изменён только путь).")
-            : Loc.Tr($" Перенесено файлов: {moveResult.MovedFiles}, не перенесено: {moveResult.Failed + moveResult.Skipped}") +
-              (moveResult.LimitReached ? Loc.Tr(" (достигнут лимит автоматического переноса — остаток остался на месте).") : ".") +
-              (moveError is not null ? " " + Loc.Tr($"Ошибка переноса: {moveError}") : "") +
-              Loc.Tr(" Откат через журнал вернёт перенесённые файлы и прежний путь.");
+            : Loc.Tr($" Перенесено файлов: {moved}, не перенесено: {failed + skipped}");
         return new Change(ChangeKind.Change, $"knownfolder:{def.Id}",
-            Loc.Tr($"Папка «{Loc.Tr(def.Title)}» теперь: {fullTarget}.") + moveNote,
-            new KnownFolderRevertStep(beforeData, afterData), isError: moveResult.Failed > 0);
+            Loc.Tr($"Папка «{Loc.Tr(def.Title)}» теперь: {fullTarget}.") + note,
+            new KnownFolderRevertStep(beforeData, afterData), isError: failed + skipped > 0);
     }
 
     internal static bool IsNestedPath(string pathA, string pathB)
@@ -266,68 +280,80 @@ public static class FolderRelocationService
 
     internal const int MaxTrackedMovedFiles = 50_000;
 
-    /// <summary>Cross-volume-safe file-by-file move with an exact file manifest for rollback.</summary>
-    internal static (int MovedFiles, int Failed, int Skipped, bool LimitReached) MoveContents(
-        string sourceDir, string targetDir, List<KnownFolderMovedEntry> moved)
+    internal const int MaxPlanBytes = 48 * 1024 * 1024;
+
+    private static bool IsMoveFailure(Exception e) =>
+        e is IOException or UnauthorizedAccessException or InvalidOperationException or System.Security.SecurityException;
+
+    private static string Fingerprint(string path)
     {
-        var failed = 0;
-        var skipped = 0;
-        var limit = false;
-        MoveDirectoryRecursive(sourceDir, targetDir, moved, ref failed, ref skipped, ref limit);
-        return (moved.Count, failed, skipped, limit);
+        using var fs = SafeFileOps.OpenLocalRead(path);
+        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(fs));
     }
 
-    private static void MoveDirectoryRecursive(string src, string dst, List<KnownFolderMovedEntry> moved,
-        ref int failed, ref int skipped, ref bool limit)
+    private static bool Matches(KnownFolderMovedEntry item, string path) =>
+        !HasReparseAncestor(path) && !SafeFileOps.IsReparsePoint(path)
+        && (item.ContentHash is null || item.ContentHash == Fingerprint(path));
+
+    internal static int PlanMoves(string source, string target, List<KnownFolderMovedEntry> plan,
+        int budget = MaxPlanBytes)
     {
-        if (SafeFileOps.IsReparsePoint(src) || SafeFileOps.IsReparsePoint(dst)) { skipped++; return; }
-        if (!Directory.Exists(dst))
+        var pending = new Stack<(string From, string To)>();
+        pending.Push((source, target));
+        int skipped = 0;
+        while (pending.TryPop(out var pair))
         {
-            try { SafeFileOps.EnsureSafeDirectory(dst); }
-            catch { failed++; return; }
-        }
-        string[] entries;
-        try { entries = Directory.EnumerateFileSystemEntries(src).ToArray(); }
-        catch { failed++; return; }
-        foreach (var entry in entries)
-        {
-            if (SafeFileOps.IsReparsePoint(entry)) { skipped++; continue; }
-            if (moved.Count >= MaxTrackedMovedFiles) { limit = true; return; }
-            var dest = Path.Combine(dst, Path.GetFileName(entry));
-            if (Directory.Exists(entry))
+            foreach (var file in Directory.EnumerateFileSystemEntries(pair.From))
             {
-                MoveDirectoryRecursive(entry, dest, moved, ref failed, ref skipped, ref limit);
-                try { if (Directory.Exists(entry) && !Directory.EnumerateFileSystemEntries(entry).Any()) Directory.Delete(entry, false); } catch { }
-                continue;
+                var dest = Path.Combine(pair.To, Path.GetFileName(file));
+                if (SafeFileOps.IsReparsePoint(file) || SafeFileOps.IsReparsePoint(dest)
+                    || (File.GetAttributes(file) & SafeFileOps.RemoteContentAttributes) != 0)
+                { skipped++; continue; }
+                if (Directory.Exists(file))
+                {
+                    if (File.Exists(dest)) skipped++;
+                    else pending.Push((file, dest));
+                    continue;
+                }
+                if (File.Exists(dest) || Directory.Exists(dest)) { skipped++; continue; }
+                KnownFolderMovedEntry item;
+                try { item = new(file, dest) { ContentHash = Fingerprint(file) }; }
+                catch (Exception ex) when (IsMoveFailure(ex)) { skipped++; continue; }
+                // AfterJson is itself a string in the journal. Count both layers of escaping.
+                budget -= JsonSerializer.SerializeToUtf8Bytes(JsonSerializer.Serialize(item)).Length + 1;
+                if (budget < 0 || plan.Count >= MaxTrackedMovedFiles)
+                    throw new InvalidOperationException(Loc.Tr("План переноса превышает лимит журнала. Перенесите файлы меньшими группами."));
+                plan.Add(item);
             }
-            if (File.Exists(dest) || Directory.Exists(dest)) { skipped++; continue; }
-            try
-            {
-                File.Move(entry, dest);
-                moved.Add(new KnownFolderMovedEntry(entry, dest));
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { failed++; }
         }
+        return skipped;
     }
 
-    internal static int RestoreMovedFiles(IReadOnlyList<KnownFolderMovedEntry>? moved)
+    internal static RevertOutcome RestoreMovedFiles(IEnumerable<KnownFolderMovedEntry> moved, out string? problem)
     {
-        if (moved is null || moved.Count == 0) return 0;
-        var failed = 0;
-        for (var i = moved.Count - 1; i >= 0; i--)
+        problem = null;
+        foreach (var item in moved)
         {
-            var item = moved[i];
+            problem = item.OriginalPath;
             try
             {
-                if (!File.Exists(item.NewPath) || File.Exists(item.OriginalPath)) continue;
-                var parent = Path.GetDirectoryName(item.OriginalPath);
-                if (!string.IsNullOrEmpty(parent) && !Directory.Exists(parent)) SafeFileOps.EnsureSafeDirectory(parent);
-                if (parent is not null && SafeFileOps.IsReparsePoint(parent)) { failed++; continue; }
+                bool oldExists = File.Exists(item.OriginalPath), newExists = File.Exists(item.NewPath);
+                if (oldExists == newExists || Directory.Exists(item.OriginalPath) || Directory.Exists(item.NewPath))
+                    return RevertOutcome.Conflict;
+                if (oldExists)
+                {
+                    if (item.ContentHash is null || !Matches(item, item.OriginalPath)) return RevertOutcome.Conflict;
+                    continue;
+                }
+                if (!Matches(item, item.NewPath)) return RevertOutcome.Conflict;
+                SafeFileOps.EnsureSafeDirectory(Path.GetDirectoryName(item.OriginalPath)!);
                 File.Move(item.NewPath, item.OriginalPath);
+                if (!Matches(item, item.OriginalPath)) return RevertOutcome.Failed;
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { failed++; }
+            catch (Exception ex) when (IsMoveFailure(ex)) { return RevertOutcome.Failed; }
         }
-        return failed;
+        problem = null;
+        return RevertOutcome.Restored;
     }
 
     [DllImport("shell32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
@@ -336,9 +362,15 @@ public static class FolderRelocationService
     private static extern int SHSetKnownFolderPath(ref Guid rfid, uint dwFlags, IntPtr hToken, string pszPath);
 }
 
-public sealed record KnownFolderMovedEntry(string OriginalPath, string NewPath);
+public sealed record KnownFolderMovedEntry(string OriginalPath, string NewPath)
+{
+    public string? ContentHash { get; init; }
+}
 
-public sealed record KnownFolderData(string Id, string Path, KnownFolderMovedEntry[]? Moved = null);
+public sealed record KnownFolderData(string Id, string Path, KnownFolderMovedEntry[]? Moved = null)
+{
+    public bool? MoveRequested { get; init; }
+}
 
 public sealed class KnownFolderRevertStep : IRevertStep
 {
@@ -346,6 +378,8 @@ public sealed class KnownFolderRevertStep : IRevertStep
     private readonly string _before;
     private readonly string _after;
     private readonly KnownFolderMovedEntry[] _moved;
+    private readonly bool _unknownPlan;
+    private string? _problem;
     private readonly Guid _guid;
 
     private readonly Func<Guid, string?> _read;
@@ -358,23 +392,27 @@ public sealed class KnownFolderRevertStep : IRevertStep
         _before = beforeData.Path;
         _after = afterData.Path;
         _moved = afterData.Moved ?? [];
+        _unknownPlan = afterData.MoveRequested != false && afterData.Moved is null;
         _guid = FolderRelocationService.Folders.FirstOrDefault(f => f.Id == _id).Guid;
         _read = read ?? (g => FolderRelocationService.ReadPath(g));
         _write = write ?? ((g, p) => { var local = g; return SHSetKnownFolderPath(ref local, 0, IntPtr.Zero, p); });
     }
 
-    public string Description => $"known folder {_id}: {_before}";
+    public string Description => _unknownPlan ? Loc.Tr("Нет плана переноса. Сверьте обе папки вручную.")
+        : $"known folder {_id}: {_problem ?? _before}";
 
     public RevertOutcome Revert()
     {
         if (_guid == Guid.Empty) return RevertOutcome.Failed;
         var live = _read(_guid);
         if (live is null) return RevertOutcome.Failed;
-        if (string.Equals(Path.TrimEndingDirectorySeparator(live), Path.TrimEndingDirectorySeparator(_before), StringComparison.OrdinalIgnoreCase))
-            return RevertOutcome.AlreadyRestored;
-        if (!string.Equals(Path.TrimEndingDirectorySeparator(live), Path.TrimEndingDirectorySeparator(_after), StringComparison.OrdinalIgnoreCase))
+        if (_unknownPlan) return RevertOutcome.Conflict;
+        var already = string.Equals(Path.TrimEndingDirectorySeparator(live), Path.TrimEndingDirectorySeparator(_before), StringComparison.OrdinalIgnoreCase);
+        if (!already && !string.Equals(Path.TrimEndingDirectorySeparator(live), Path.TrimEndingDirectorySeparator(_after), StringComparison.OrdinalIgnoreCase))
             return RevertOutcome.Conflict;
-        if (FolderRelocationService.RestoreMovedFiles(_moved) > 0) return RevertOutcome.Failed;
+        var result = FolderRelocationService.RestoreMovedFiles(_moved, out _problem);
+        if (result != RevertOutcome.Restored) return result;
+        if (already) return RevertOutcome.AlreadyRestored;
         var hr = _write(_guid, _before);
         if (hr != 0) return RevertOutcome.Failed;
         var verify = _read(_guid);

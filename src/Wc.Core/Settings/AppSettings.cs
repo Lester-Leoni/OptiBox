@@ -99,7 +99,7 @@ public sealed class AppSettings
         LastBackgroundCheckUtc = LastBackgroundCheckUtc,
         FeatureFlags = (FeatureFlags ?? new FeatureFlagsSettings()).Normalized(),
         Widget = (Widget ?? new WidgetSettings()).Normalized(),
-        ScheduledMaintenanceEnabled = ScheduledMaintenanceEnabled,
+        ScheduledMaintenanceEnabled = ScheduledMaintenanceEnabled && FeatureFlags?.EnableCli != false,
         ScheduledMaintenanceHour = Math.Clamp(ScheduledMaintenanceHour, 0, 23),
         ScheduledMaintenanceDays = Math.Clamp(ScheduledMaintenanceDays, 1, 7),
         ScheduledMaintenancePreset = "safe",

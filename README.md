@@ -4,7 +4,7 @@
 
 [English](README.md) · [Русский](README.ru.md)
 
-> **Project status:** `3.0.0-alpha18` (**alpha**). No public binary release has been published yet; the source repository is being prepared for public review and audit.
+> **`3.0.0-alpha18`** · No public binary release yet. After [19 audit fixes (Russian)](docs/REAUDIT_19.md), 1,212 offline tests passed and 10 live tests were skipped. [Disposable VM acceptance (Russian)](docs/VM_ACCEPTANCE_V3.md) is pending.
 
 ---
 
@@ -100,6 +100,12 @@ try {
 } finally { $p.Dispose() }
 ```
 
+### Profile import and result completeness
+
+- For a valid profile, `--cli config import <file.json>` without `--yes` previews changes and exits with code 2. Profiles are limited to 128 KiB. Enable the CLI before enabling scheduled maintenance.
+- On `status=partial` (exit 1), check `settingsApplied`, `scheduleApplied` and `skippedTweaks`. The scheduled task may have changed before settings failed to save. Confirm tweaks separately in the GUI.
+- `truncated=true` indicates an incomplete scan. Manual `clean` and `maintenance run` keep separate receipts.
+
 ### Using OptiBox from an AI agent (WorkBuddy, Claude Code, Codex, Cursor)
 
 The repository ships a clean-room, MIT-licensed Agent Skill in **`skills/optibox-maintenance/`** (tracked in Git only — OptiBox's installer never copies it into user profile folders):
@@ -127,6 +133,8 @@ By default, closing the window exits OptiBox; minimize-to-tray, auto-start with 
 1. Open **Advanced mode → Journal** (or the revert control after a Simple mode run).
 2. Select the session you want to undo and review its items.
 3. Click **Revert**. Each entry is checked against its recorded `before` and `after` values; if something else modified the setting since, OptiBox reports a `Conflict` rather than overwriting it.
+
+**Folder moves and browser maintenance.** Until VM acceptance is complete, use copies of your data. If rollback reports `Conflict`, check both folders before retrying. Close browsers before VACUUM. If maintenance fails after a successful backup, keep the `*.optibox-vacuum.bak` file for manual recovery. OptiBox does not replace the database automatically.
 
 ## Screenshots
 

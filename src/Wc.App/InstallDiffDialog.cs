@@ -19,10 +19,14 @@ public sealed class InstallDiffDialog : Form
     private readonly ListView _sharedFilesList = new();
     private readonly List<(bool IsService, string Value, string Display)> _disableTargets = [];
 
-    public InstallDiffDialog(InstallTrackingSession session)
+    public InstallDiffDialog(InstallTrackingSession session) : this(session, null) { }
+
+    internal InstallDiffResult Diff => _diff;
+
+    internal InstallDiffDialog(InstallTrackingSession session, InstallDiffResult? computed)
     {
         _session = session ?? throw new ArgumentNullException(nameof(session));
-        _diff = session.ComputeDiff();
+        _diff = computed ?? session.ComputeDiff();
         _folderCandidates = _diff.AddedRootFolders.ToArray();
 
         Text = Loc.Tr("Снимок установки — сравнение «до» и «после»");

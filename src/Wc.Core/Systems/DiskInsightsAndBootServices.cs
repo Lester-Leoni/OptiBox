@@ -16,7 +16,10 @@ public sealed record DiskInsightResult(
     IReadOnlyList<LargeFileRow> LargestFiles,
     int FilesVisited,
     long TotalBytes,
-    bool Truncated);
+    bool Truncated)
+{
+    public int Unreadable { get; init; }
+}
 
 /// <summary>F5: single-pass, recall-free, reparse-safe disk breakdown by file type and top-100
 /// largest files with optional age filter. Never opens file streams (metadata only).</summary>
@@ -45,11 +48,14 @@ public static class DiskInsightService
         return !string.IsNullOrEmpty(ext) && ExtToCategory.TryGetValue(ext, out var cat) ? cat : "Прочее";
     }
 
-    public static DiskInsightResult Scan(string rootPath, int minAgeDays = 0, CancellationToken ct = default)
+    public static DiskInsightResult Scan(string rootPath, int minAgeDays = 0, CancellationToken ct = default) =>
+        ScanCore(rootPath, minAgeDays, ct, MaxFiles);
+
+    internal static DiskInsightResult ScanCore(string rootPath, int minAgeDays, CancellationToken ct, int limit)
     {
         if (string.IsNullOrWhiteSpace(rootPath) || !Path.IsPathFullyQualified(rootPath)
             || !Directory.Exists(rootPath) || SafeFileOps.IsReparsePoint(rootPath))
-            return new([], [], 0, 0, false);
+            return new([], [], 0, 0, false) { Unreadable = 1 };
 
         var cutoffUtc = minAgeDays > 0 ? DateTime.UtcNow.AddDays(-minAgeDays) : (DateTime?)null;
         var categories = new Dictionary<string, (int Files, long Bytes)>(StringComparer.Ordinal);
@@ -57,11 +63,12 @@ public static class DiskInsightService
         var visited = 0;
         long totalBytes = 0;
         var truncated = false;
+        var unreadable = 0;
 
         var opts = new EnumerationOptions
         {
             RecurseSubdirectories = false,
-            IgnoreInaccessible = true,
+            IgnoreInaccessible = false,
             AttributesToSkip = FileAttributes.ReparsePoint | SafeFileOps.RemoteContentAttributes,
             ReturnSpecialDirectories = false,
         };
@@ -72,44 +79,45 @@ public static class DiskInsightService
         {
             ct.ThrowIfCancellationRequested();
             var dir = stack.Pop();
-            IEnumerable<FileSystemInfo> entries;
-            try { entries = new DirectoryInfo(dir).EnumerateFileSystemInfos("*", opts); }
-            catch { continue; }
-
-            foreach (var entry in entries)
+            try
             {
-                if ((visited & 0x3FF) == 0) ct.ThrowIfCancellationRequested();
-                if ((entry.Attributes & (FileAttributes.ReparsePoint | SafeFileOps.RemoteContentAttributes)) != 0) continue;
-                if (entry is DirectoryInfo d)
+                foreach (var entry in new DirectoryInfo(dir).EnumerateFileSystemInfos("*", opts))
                 {
-                    if (d.Name.Equals("$Recycle.Bin", StringComparison.OrdinalIgnoreCase)
-                        || d.Name.Equals("System Volume Information", StringComparison.OrdinalIgnoreCase)) continue;
-                    stack.Push(d.FullName);
-                    continue;
-                }
-                if (entry is not FileInfo fi) continue;
-                if (visited >= MaxFiles) { truncated = true; break; }
-                long len;
-                DateTime mtime;
-                try { len = fi.Length; mtime = fi.LastWriteTimeUtc; }
-                catch { continue; }
-                visited++;
-                if (cutoffUtc is { } c && mtime > c) continue;
+                    if ((visited & 0x3FF) == 0) ct.ThrowIfCancellationRequested();
+                    if ((entry.Attributes & (FileAttributes.ReparsePoint | SafeFileOps.RemoteContentAttributes)) != 0) continue;
+                    if (entry is DirectoryInfo d)
+                    {
+                        if (d.Name.Equals("$Recycle.Bin", StringComparison.OrdinalIgnoreCase)
+                            || d.Name.Equals("System Volume Information", StringComparison.OrdinalIgnoreCase)) continue;
+                        stack.Push(d.FullName);
+                        continue;
+                    }
+                    if (entry is not FileInfo fi) continue;
+                    if (visited >= limit) { truncated = true; break; }
+                    long len;
+                    DateTime mtime;
+                    try { len = fi.Length; mtime = fi.LastWriteTimeUtc; }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { unreadable++; continue; }
+                    visited++;
+                    if (cutoffUtc is { } c && mtime > c) continue;
 
-                var cat = CategorizeExtension(fi.Name);
-                totalBytes += len;
-                if (categories.TryGetValue(cat, out var cur)) categories[cat] = (cur.Files + 1, cur.Bytes + len);
-                else categories[cat] = (1, len);
+                    var cat = CategorizeExtension(fi.Name);
+                    totalBytes += len;
+                    if (categories.TryGetValue(cat, out var cur)) categories[cat] = (cur.Files + 1, cur.Bytes + len);
+                    else categories[cat] = (1, len);
 
-                if (len > 0 && (top.Count < TopLimit || len > top[^1].Bytes))
-                {
-                    var row = new LargeFileRow(fi.FullName, len, mtime, cat);
-                    var pos = 0;
-                    while (pos < top.Count && top[pos].Bytes >= len) pos++;
-                    top.Insert(pos, row);
-                    if (top.Count > TopLimit) top.RemoveAt(top.Count - 1);
+                    if (len > 0 && (top.Count < TopLimit || len > top[^1].Bytes))
+                    {
+                        var row = new LargeFileRow(fi.FullName, len, mtime, cat);
+                        var pos = 0;
+                        while (pos < top.Count && top[pos].Bytes >= len) pos++;
+                        top.Insert(pos, row);
+                        if (top.Count > TopLimit) top.RemoveAt(top.Count - 1);
+                    }
                 }
             }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+            { unreadable++; }
             if (truncated) break;
         }
 
@@ -117,7 +125,7 @@ public static class DiskInsightService
             .Select(kv => new DiskCategoryTotal(Loc.Tr(kv.Key), kv.Value.Files, kv.Value.Bytes))
             .OrderByDescending(x => x.Bytes)
             .ToArray();
-        return new DiskInsightResult(catList, top.ToArray(), visited, totalBytes, truncated);
+        return new DiskInsightResult(catList, top.ToArray(), visited, totalBytes, truncated) { Unreadable = unreadable };
     }
 }
 
@@ -177,6 +185,7 @@ public static class BootPerformanceService
         {
             using var doc = JsonDocument.Parse(json);
             var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object) throw new JsonException();
             string? err = root.TryGetProperty("Error", out var eEl) && eEl.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(eEl.GetString())
                 ? eEl.GetString() : null;
             DateTime? bootUtc = null;
@@ -197,11 +206,12 @@ public static class BootPerformanceService
                 {
                     if (item.ValueKind != JsonValueKind.Object) continue;
                     var id = ReadNullableInt(item, "Id") ?? 0;
-                    var name = item.TryGetProperty("Name", out var nEl) ? nEl.GetString() ?? "" : "";
+                    var name = item.TryGetProperty("Name", out var nEl) && nEl.ValueKind == JsonValueKind.String ? nEl.GetString() ?? "" : "";
                     var ms = ReadNullableInt(item, "TimeMs") ?? 0;
                     if (!string.IsNullOrWhiteSpace(name) && ms > 0) slow.Add(new BootSlowItem(id, name, ms));
                 }
             }
+            if (bootMs is null && err is null) err = Loc.Tr("Не удалось разобрать метрики загрузки Windows.");
             return new(bootUtc, bootMs, mainMs, postMs,
                 slow.OrderByDescending(x => x.DegradationTimeMs).Take(10).ToArray(), err);
         }
@@ -272,12 +282,15 @@ public static class OneDriveStatusService
             .Where(r => r.Path.Contains("OneDrive", StringComparison.OrdinalIgnoreCase)
                 || r.ProviderId.Contains("OneDrive", StringComparison.OrdinalIgnoreCase))
             .ToArray();
-        var hasWarning = roots.Any(r => CloudFootprintAnalyzer.ContainsCloudAttributes(r.Path, 2000));
+        var samples = roots.Select(r => CloudFootprintAnalyzer.SampleCloudAttributes(r.Path, 2000)).ToArray();
+        var hasWarning = samples.Contains(CloudFootprintAnalyzer.CloudSample.Found);
         var detail = exe is null && !running && roots.Length == 0
             ? Loc.Tr("OneDrive не обнаружен.")
             : hasWarning
-                ? Loc.Tr("Обнаружены облачные файлы OneDrive — сначала перенесите важные данные или освободите локальные копии. Удаление выполняется через «Параметры → Приложения».")
-                : Loc.Tr("OneDrive установлен. Удаление доступно безопасно через «Параметры → Приложения» или WinGet.");
-        return new OneDriveStatus(exe is not null || roots.Length > 0, running, exe, roots.Length, hasWarning, detail);
+                ? Loc.Tr("Обнаружены облачные файлы. Перед удалением OneDrive проверьте синхронизацию и локальные копии.")
+                : samples.Length == 0 || samples.Contains(CloudFootprintAnalyzer.CloudSample.Incomplete)
+                    ? Loc.Tr("Проверка папок OneDrive неполная. Проверьте синхронизацию вручную.")
+                    : Loc.Tr("В выборке нет признаков облачных файлов. Перед удалением проверьте синхронизацию.");
+        return new OneDriveStatus(exe is not null || running || roots.Length > 0, running, exe, roots.Length, hasWarning, detail);
     }
 }

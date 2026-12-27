@@ -202,7 +202,10 @@ public sealed record UnattendOptions(
     bool HideEulaPage = false,
     bool DisableTelemetryPolicy = true,
     bool DisableCloudContent = true,
-    bool BypassNro = false);
+    bool BypassNro = false)
+{
+    public bool LocaleOnly { get; init; }
+}
 
 /// <summary>F16: generates a minimal, clean Windows Setup autounattend.xml template using XElement
 /// (strict XML escaping, no passwords, no scripts injected, no OS modifications). Only exported to
@@ -257,6 +260,11 @@ public static class UnattendGenerator
                     oobe)),
         };
 
+        if (options.LocaleOnly)
+        {
+            passes[0].Elements(u + "component").Last().Remove();
+            return new XElement(u + "unattend", passes).ToString();
+        }
         var commands = new List<XElement>();
         var order = 1;
         if (options.DisableTelemetryPolicy)

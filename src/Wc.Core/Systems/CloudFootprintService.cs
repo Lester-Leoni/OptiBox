@@ -280,10 +280,16 @@ public static class CloudFootprintAnalyzer
     /// <summary>Quick metadata-only probe (maxEntries cap) used to verify a user-picked folder
     /// actually contains Cloud Files items before treating it as an облачная папка.</summary>
     public static bool ContainsCloudAttributes(string folderPath, int maxEntries = 5000)
+        => SampleCloudAttributes(folderPath, maxEntries) == CloudSample.Found;
+
+    internal enum CloudSample { NoneFound, Incomplete, Found }
+
+    internal static CloudSample SampleCloudAttributes(string folderPath, int maxEntries)
     {
+        var incomplete = false;
         if (string.IsNullOrWhiteSpace(folderPath) || !Directory.Exists(folderPath) || SafeFileOps.IsReparsePoint(folderPath))
-            return false;
-        var opt = new EnumerationOptions { RecurseSubdirectories = false, IgnoreInaccessible = true, AttributesToSkip = 0, ReturnSpecialDirectories = false };
+            return CloudSample.Incomplete;
+        var opt = new EnumerationOptions { RecurseSubdirectories = false, IgnoreInaccessible = false, AttributesToSkip = 0, ReturnSpecialDirectories = false };
         var stack = new Stack<(string Path, int Depth)>();
         stack.Push((folderPath, 0));
         var count = 0;
@@ -296,17 +302,18 @@ public static class CloudFootprintAnalyzer
                 {
                     var raw = (int)e.Attributes;
                     if ((raw & (FileAttributeOffline | FileAttributeRecallOnOpen | FileAttributeRecallOnDataAccess)) != 0)
-                        return true;
+                        return CloudSample.Found;
                     if (e is DirectoryInfo di)
                     {
-                        if ((raw & FileAttributeReparsePoint) != 0) continue; // never follow link folders
-                        if (depth < 2) stack.Push((di.FullName, depth + 1));
+                        if ((raw & FileAttributeReparsePoint) != 0 || depth >= 2) incomplete = true;
+                        else stack.Push((di.FullName, depth + 1));
                     }
-                    if (++count >= maxEntries) return false;
+                    if (++count >= maxEntries) return CloudSample.Incomplete;
                 }
             }
-            catch { }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+            { incomplete = true; }
         }
-        return false;
+        return incomplete ? CloudSample.Incomplete : CloudSample.NoneFound;
     }
 }

@@ -89,13 +89,12 @@ public sealed class PdhDiskSampler : IDisposable
 /// Computed as a delta between two samples; first call returns 0.</summary>
 internal sealed class NetworkRateSampler
 {
-    private long _prevBytes;
+    private Dictionary<string, (long Rx, long Tx)> _previous = new(StringComparer.Ordinal);
     private long _prevTicks;
-    private bool _hasBaseline;
 
     public double SampleBytesPerSecond()
     {
-        long bytes = 0;
+        var current = new Dictionary<string, (long Rx, long Tx)>(StringComparer.Ordinal);
         try
         {
             foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
@@ -103,26 +102,26 @@ internal sealed class NetworkRateSampler
                 if (nic.OperationalStatus != OperationalStatus.Up) continue;
                 if (nic.NetworkInterfaceType is NetworkInterfaceType.Loopback or NetworkInterfaceType.Tunnel) continue;
                 var stats = nic.GetIPStatistics();
-                bytes += stats.BytesReceived + stats.BytesSent;
+                current[nic.Id] = (stats.BytesReceived, stats.BytesSent);
             }
         }
-        catch
+        catch { return 0; }
+        return Update(current, Environment.TickCount64);
+    }
+
+    internal double Update(Dictionary<string, (long Rx, long Tx)> current, long now)
+    {
+        double delta = 0;
+        foreach (var (id, value) in current)
         {
-            return 0;
+            if (!_previous.TryGetValue(id, out var prior)) continue;
+            if (value.Rx >= prior.Rx) delta += value.Rx - prior.Rx;
+            if (value.Tx >= prior.Tx) delta += value.Tx - prior.Tx;
         }
-        var now = Environment.TickCount64;
-        if (!_hasBaseline)
-        {
-            _prevBytes = bytes;
-            _prevTicks = now;
-            _hasBaseline = true;
-            return 0;
-        }
-        var dt = Math.Max(1, now - _prevTicks) / 1000.0;
-        var delta = bytes >= _prevBytes ? bytes - _prevBytes : 0;
-        _prevBytes = bytes;
+        var elapsed = now - _prevTicks;
+        _previous = current;
         _prevTicks = now;
-        return delta / dt;
+        return elapsed <= 0 ? 0 : delta * 1000.0 / elapsed;
     }
 }
 

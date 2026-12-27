@@ -59,8 +59,10 @@ public sealed partial class MainForm
         _btnInstallTrack = SysButton(Loc.Tr("Выбрать установщик и отслеживать…"), true, WcIconKind.Apps);
         _btnInstallTrack.Click += async (_, _) =>
         {
+            _btnInstallTrack.Enabled = false;
             try { await TrackInstallInteractiveAsync(); }
             catch (Exception ex) { if (!IsDisposed && !Disposing) _installSnapStatus.Text = ex.Message; }
+            finally { if (!IsDisposed && !Disposing) UpdateInstallSnapButtons(); }
         };
         _btnInstallStop = SysButton(Loc.Tr("Завершить отслеживание сейчас"), false, WcIconKind.Warning);
         _btnInstallStop.Enabled = false;
@@ -72,7 +74,7 @@ public sealed partial class MainForm
                 _installTrackCts.Cancel();
         };
         var btnOpen = SysButton(Loc.Tr("Открыть сохранённую сессию снимка…"), false, WcIconKind.Journal);
-        btnOpen.Click += (_, _) => OpenSavedInstallSessionDialog();
+        btnOpen.Click += async (_, _) => await RunToolAsync(btnOpen, OpenSavedInstallSessionDialog);
 
         body.Controls.Add(MakeButtonRow(_btnInstallTrack, _btnInstallStop, btnOpen));
         UpdateInstallSnapButtons();
@@ -113,43 +115,58 @@ public sealed partial class MainForm
             var fi = new FileInfo(fullPath);
             return (Size: fi.Length, Signature: ProcessSampler.SignatureStatusForPath(fullPath));
         });
+        if (IsDisposed || Disposing) return;
         if (MessageBox.Show(this,
             Loc.Tr($"Установщик: {fullPath}\nРазмер: {ByteSize.Format(info.Size)}\nПодпись: {info.Signature}\n\nЗапускается программа установки с правами вашей учётной записи (или она сама запросит UAC). OptiBox отслеживает изменения и не управляет окнами установщика. Сначала строится снимок «до» (может занять до минуты), затем открывается установщик. Продолжить?"),
             Loc.Tr("Отслеживание установки"), MessageBoxButtons.YesNo, MessageBoxIcon.Information, MessageBoxDefaultButton.Button1) != DialogResult.Yes)
             return;
 
         var trackingId = Guid.NewGuid().ToString("N");
-        var cts = new CancellationTokenSource();
+        using var cts = new CancellationTokenSource();
         _installTrackCts = cts;
         _installTrackingActive = true;
-        UpdateInstallSnapButtons();
-        _installSnapStatus.Text = Loc.Tr("Строим снимок «до» установки…");
-
-        var (session, saveError, aborted) = await Task.Run(() => RunTrackingSession(trackingId, fullPath, info.Signature, cts.Token));
-
-        _installTrackingActive = false;
-        cts.Dispose();
-        if (ReferenceEquals(_installTrackCts, cts)) _installTrackCts = null;
-        UpdateInstallSnapButtons();
+        InstallTrackingSession? session;
+        InstallDiffResult? diff;
+        string saveError;
+        bool aborted;
+        try
+        {
+            UpdateInstallSnapButtons();
+            _installSnapStatus.Text = Loc.Tr("Строим снимок «до» установки…");
+            (session, diff, saveError, aborted) = await Task.Run(() => RunTrackingSession(trackingId, fullPath, info.Signature, cts.Token));
+        }
+        finally
+        {
+            _installTrackingActive = false;
+            if (ReferenceEquals(_installTrackCts, cts)) _installTrackCts = null;
+            if (!IsDisposed && !Disposing) UpdateInstallSnapButtons();
+        }
         if (IsDisposed || Disposing) return;
 
-        if (aborted || session is null)
+        if (aborted || session is null || diff is null)
         {
             _installSnapStatus.Text = Loc.Tr("Отслеживание отменено до запуска установщика — ничего не изменено.");
             return;
         }
 
-        _installSnapStatus.Text = Loc.Tr($"Снимки готовы. Новых папок: {session.ComputeDiff().AddedRootFolders.Length}.") + (saveError.Length > 0 ? " " + saveError : "");
+        _installSnapStatus.Text = Loc.Tr($"Снимки готовы. Новых папок: {diff.AddedRootFolders.Length}.") + (saveError.Length > 0 ? " " + saveError : "");
         SysLog(_installSnapStatus.Text);
-        using var dlg = new InstallDiffDialog(session);
+        using var dlg = new InstallDiffDialog(session, diff);
         dlg.ShowDialog(this);
         await HandleInstallDiffActionsAsync(dlg, session);
     }
 
-    private (InstallTrackingSession? Session, string SaveError, bool AbortedBeforeLaunch) RunTrackingSession(
+    private (InstallTrackingSession? Session, InstallDiffResult? Diff, string SaveError, bool AbortedBeforeLaunch) RunTrackingSession(
         string trackingId, string fullPath, string signature, CancellationToken ct)
     {
         var store = new InstallSnapshotStore();
+        try { return CaptureInstall(store, trackingId, fullPath, signature, ct); }
+        finally { store.DiscardDraft(trackingId); }
+    }
+
+    private (InstallTrackingSession?, InstallDiffResult?, string, bool) CaptureInstall(
+        InstallSnapshotStore store, string trackingId, string fullPath, string signature, CancellationToken ct)
+    {
         var startedUtc = DateTime.UtcNow;
         Action<string> progress = text =>
         {
@@ -158,10 +175,10 @@ public sealed partial class MainForm
 
         InstallSnapshot before;
         try { before = InstallSnapshotCapture.Capture(trackingId + "-before", progress, ct); }
-        catch (OperationCanceledException) { return (null, "", true); }
+        catch (OperationCanceledException) { return (null, null, "", true); }
         try { store.SaveDraftBefore(trackingId, before); } catch (Exception ex) { progress(Loc.Tr("Черновик снимка на диске не сохранён (продолжаем в памяти): ") + ex.Message); }
 
-        if (ct.IsCancellationRequested) return (null, "", true);
+        if (ct.IsCancellationRequested) return (null, null, "", true);
         progress(Loc.Tr("Запускаем установщик и следим за его деревом процессов…"));
         var psi = InstallTrackerRunner.BuildInstallerStartInfo(fullPath);
         var stoppedEarly = false;
@@ -169,7 +186,7 @@ public sealed partial class MainForm
 
         using (var rootProc = Process.Start(psi))
         {
-            if (rootProc is null) return (null, "", true);
+            if (rootProc is null) return (null, null, "", true);
             try
             {
                 var rootPid = rootProc.Id;
@@ -208,8 +225,9 @@ public sealed partial class MainForm
         var after = InstallSnapshotCapture.Capture(trackingId + "-after", progress, CancellationToken.None);
         var session = new InstallTrackingSession(trackingId, fullPath, signature, startedUtc, finishedUtc, stoppedEarly, before, after);
         var saveErr = "";
-        try { store.Save(session); } catch (Exception ex) { saveErr = ex.Message; }
-        return (session, saveErr, false);
+        var diff = session.ComputeDiff();
+        try { store.Save(session, diff); } catch (Exception ex) { saveErr = ex.Message; }
+        return (session, diff, saveErr, false);
     }
 
     private static bool SafeHasExited(Process p)
@@ -217,9 +235,10 @@ public sealed partial class MainForm
         try { return p.HasExited; } catch { return true; }
     }
 
-    private void OpenSavedInstallSessionDialog()
+    private async Task OpenSavedInstallSessionDialog()
     {
-        var list = new InstallSnapshotStore().ListCompleted();
+        var list = await Task.Run(() => new InstallSnapshotStore().ListCompleted());
+        if (IsDisposed || Disposing) return;
         if (list.Count == 0)
         {
             MessageBox.Show(this, Loc.Tr("Сохранённых сессий снимка пока нет."), Loc.Tr("Снимок установки"), MessageBoxButtons.OK, MessageBoxIcon.Information);
@@ -248,20 +267,21 @@ public sealed partial class MainForm
         if (dlg.ShowDialog(this) != DialogResult.OK || (uint)box.SelectedIndex >= (uint)list.Count) return;
 
         var store = new InstallSnapshotStore();
-        if (!store.TryLoad(list[box.SelectedIndex].TrackingId, out var session, out var reason) || session is null)
+        var trackingId = list[box.SelectedIndex].TrackingId;
+        var (session, computed, reason) = await Task.Run(() =>
+        {
+            var ok = store.TryLoad(trackingId, out var loaded, out var error);
+            return (loaded, ok ? loaded?.ComputeDiff() : null, error);
+        });
+        if (IsDisposed || Disposing) return;
+        if (session is null || computed is null)
         {
             MessageBox.Show(this, Loc.Tr("Не удалось прочитать снимок: ") + reason, Loc.Tr("Снимок установки"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
-        using var diffDlg = new InstallDiffDialog(session);
+        using var diffDlg = new InstallDiffDialog(session, computed);
         diffDlg.ShowDialog(this);
-        _ = RunActionsFromSavedAsync(diffDlg, session);
-    }
-
-    private async Task RunActionsFromSavedAsync(InstallDiffDialog dlg, InstallTrackingSession session)
-    {
-        try { await HandleInstallDiffActionsAsync(dlg, session); }
-        catch (Exception ex) { AppendLog(_logSystem, Loc.Tr("[ОШИБКА] операция снимка: ") + ex.Message); }
+        await HandleInstallDiffActionsAsync(diffDlg, session);
     }
 
     private async Task HandleInstallDiffActionsAsync(InstallDiffDialog dlg, InstallTrackingSession session)
@@ -269,7 +289,7 @@ public sealed partial class MainForm
         if (dlg.DisableServicesTasksRequested)
             await DisableInstallServicesAndTasksAsync(dlg.SelectedServicesToDisable, dlg.SelectedTasksToDisable);
         if (dlg.CleanRequested)
-            await CleanInstallLeftoversInteractiveAsync(session, dlg.SelectedFoldersForClean);
+            await CleanInstallLeftoversInteractiveAsync(session, dlg.Diff, dlg.SelectedFoldersForClean);
     }
 
     private async Task DisableInstallServicesAndTasksAsync(IReadOnlyList<string> services, IReadOnlyList<string> tasks)
@@ -293,10 +313,9 @@ public sealed partial class MainForm
         MessageBox.Show(this, msg, Loc.Tr("Снимок установки"), MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
 
-    private async Task CleanInstallLeftoversInteractiveAsync(InstallTrackingSession session, IReadOnlyList<SnapshotFolderCandidate> selected)
+    private async Task CleanInstallLeftoversInteractiveAsync(InstallTrackingSession session, InstallDiffResult diff, IReadOnlyList<SnapshotFolderCandidate> selected)
     {
         if (selected.Count == 0) return;
-        var diff = session.ComputeDiff();
         var allowedBySnapshot = new HashSet<string>(diff.AddedRootFolders.Select(f => f.FullPath), StringComparer.OrdinalIgnoreCase);
         var afterFileKeys = new HashSet<string>(session.After.Files.Select(f => f.RootId + "\n" + f.RelativePath), StringComparer.OrdinalIgnoreCase);
 

@@ -166,6 +166,8 @@ public sealed partial class MainForm : Form
     protected override void OnFormClosed(FormClosedEventArgs e)
     {
         _progressTimer.Stop();
+        _installTrackCts?.Cancel();
+        _diskScan?.Cancel();
         _progressTimer.Dispose();
         _backgroundTimer?.Stop();
         _backgroundTimer?.Dispose();

@@ -3,7 +3,15 @@
 All notable changes to **OptiBox** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
-**Note:** No public binary release has been published yet. Entries below reflect local git history on `master` without invented release dates.
+No public binary release has been published. The current development branch is `main`.
+
+## [Unreleased] — Audit follow-up for 3.0.0-alpha18
+
+- Recorded file moves and checksums before folder redirection. Ambiguous rollback now reports a conflict. SQLite maintenance makes a unique backup and retains it on failure after backup.
+- Aligned profile preview, import and schedule handling. CLI automation can distinguish partial imports, incomplete scans and separate receipts for `clean` and `maintenance run`.
+- Corrected WinGet catalog export, minimal unattended XML, OneDrive sampling, disk and boot summaries, update search results, network deltas and cache alert settings.
+- Reused installation comparisons, bounded file and SQLite reads, prevented overlapping work, removed a redundant journal save and moved widget sampling off the UI thread.
+- Added 38 regression cases. Offline verification passed 1,212 tests with 10 live cases skipped. See the [19 findings and measurements (Russian)](docs/REAUDIT_19.md) and [outstanding VM checks (Russian)](docs/VM_ACCEPTANCE_V3.md).
 
 ## [Unreleased] — Wave 3 (Open-source preparation)
 

@@ -183,6 +183,37 @@ internal static class CliRunner
         return ExitOk;
     }
 
+    internal static object CleanPreview(CleanScan scan, CleanRule[] rules, string verb, string preset,
+        bool whatIf, int excludedAdminRules) => new
+        {
+            ok = true,
+            verb,
+            preset,
+            whatIf,
+            truncated = scan.Truncated,
+            totalBytes = scan.TotalBytes,
+            itemCount = scan.Items.Count,
+            rules = scan.Items.GroupBy(i => (i.RuleId, i.RuleTitle))
+                .Select(g => new { id = g.Key.RuleId, title = g.Key.RuleTitle, files = g.Count(), bytes = g.Sum(i => i.Bytes) })
+                .OrderByDescending(x => x.bytes).ToArray(),
+            selectedRuleIds = rules.Select(r => r.Id).ToArray(),
+            excludedAdminRules,
+        };
+
+    internal static object ElevatedPreview(BrokerJobs.CleanAnalyzeResultDto plan, string verb, string preset) => new
+            {
+                ok = true,
+                verb,
+                preset,
+                whatIf = true,
+                elevated = true,
+                truncated = plan.Truncated,
+                totalBytes = plan.TotalBytes,
+                itemCount = plan.ItemCount,
+                rules = (plan.RuleTotals ?? []).Select(r => new { id = r.RuleId, title = r.Title, files = r.Files, bytes = r.Bytes }).ToArray(),
+                skippedRules = plan.SkippedRules ?? [],
+            };
+
     private static int CmdClean(AppSettings settings, Options opts, string verb)
     {
         var preset = opts.Get("preset") ?? "safe";
@@ -225,20 +256,7 @@ internal static class CliRunner
         if (rules.Length == 0) return Usage(Loc.Tr("Ни одно правило не выбрано."));
         var engine = new CleanEngine();
         var scan = engine.Analyze(rules, settings.Exclusions);
-        var plan = new
-        {
-            ok = true,
-            verb,
-            preset,
-            whatIf,
-            totalBytes = scan.TotalBytes,
-            itemCount = scan.Items.Count,
-            rules = scan.Items.GroupBy(i => (i.RuleId, i.RuleTitle))
-                .Select(g => new { id = g.Key.RuleId, title = g.Key.RuleTitle, files = g.Count(), bytes = g.Sum(i => i.Bytes) })
-                .OrderByDescending(x => x.bytes).ToArray(),
-            selectedRuleIds = rules.Select(r => r.Id).ToArray(),
-            excludedAdminRules,
-        };
+        var plan = CleanPreview(scan, rules, verb, preset, whatIf, excludedAdminRules);
         if (whatIf)
         {
             Write(plan);
@@ -251,7 +269,8 @@ internal static class CliRunner
         }
         if (scan.Items.Count == 0)
         {
-            Write(new { ok = true, status = "ok", verb, preset, deleted = 0, recycledBytes = 0, detail = Loc.Tr("Нечего очищать.") });
+            ScheduledMaintenanceService.RecordRun(LastMaintenanceRun.Create(verb, preset, false, "ok", 0, 0, scan.Truncated));
+            Write(new { ok = true, status = "ok", verb, preset, truncated = scan.Truncated, deleted = 0, recycledBytes = 0, detail = Loc.Tr("Нечего очищать.") });
             return ExitOk;
         }
         var receipt = engine.Clean(scan, rules, scan.Items.Select(i => i.Id), DeleteMode.Recycle, settings.Exclusions);
@@ -259,11 +278,13 @@ internal static class CliRunner
         var failed = receipt.Items.Count(i => i.Outcome == CleanOutcome.Failed);
         var cancelledCount = receipt.Items.Count(i => i.Outcome == CleanOutcome.SkippedCancelled);
         var ok = failed == 0 && cancelledCount == 0 && receipt.AuditSkippedCount == 0 && receipt.AuditWriteFailures == 0;
-        if (moved > 0) ScheduledMaintenanceService.RecordRun(preset, moved, receipt.RecycledBytes);
+        var status = ok ? "ok" : moved > 0 ? "partial" : "failed";
+        ScheduledMaintenanceService.RecordRun(LastMaintenanceRun.Create(verb, preset, false, status, moved, receipt.RecycledBytes, scan.Truncated));
         Write(new
         {
             ok,
-            status = ok ? "ok" : (moved > 0 ? "partial" : "failed"),
+            status,
+            truncated = scan.Truncated,
             verb,
             preset,
             planned = scan.Items.Count,
@@ -314,18 +335,7 @@ internal static class CliRunner
                 Write(new { ok = false, error = only.Error ?? Loc.Tr("Агент не вернул план сканирования.") });
                 return ExitError;
             }
-            Write(new
-            {
-                ok = true,
-                verb,
-                preset,
-                whatIf = true,
-                elevated = true,
-                totalBytes = plan.TotalBytes,
-                itemCount = plan.ItemCount,
-                rules = (plan.RuleTotals ?? []).Select(r => new { id = r.RuleId, title = r.Title, files = r.Files, bytes = r.Bytes }).ToArray(),
-                skippedRules = plan.SkippedRules ?? [],
-            });
+            Write(ElevatedPreview(plan, verb, preset));
             return ExitOk;
         }
         // One UAC for the whole batch: the analyze job fills the agent's in-memory scan,
@@ -339,21 +349,26 @@ internal static class CliRunner
         var receipt = BrokerResponse.ParseAt<BrokerJobs.CleanExecuteResultDto>(batch, 1);
         if (scan is null || receipt is null)
         {
-            Write(new { ok = false, error = batch.Error ?? Loc.Tr("Агент не вернул результат очистки.") });
+            ScheduledMaintenanceService.RecordRun(LastMaintenanceRun.Create(verb, preset, permanent, "unknown", 0, 0, scan?.Truncated ?? true));
+            Write(new { ok = false, truncated = scan?.Truncated, error = batch.Error ?? Loc.Tr("Агент не вернул результат очистки.") });
             return ExitError;
         }
         if (scan.ItemCount == 0 && batch.Ok)
         {
-            Write(new { ok = true, status = "ok", verb, preset, elevated = true, deleted = 0, detail = Loc.Tr("Нечего очищать.") });
+            ScheduledMaintenanceService.RecordRun(LastMaintenanceRun.Create(verb, preset, permanent, "ok", 0, 0, scan.Truncated));
+            Write(new { ok = true, status = "ok", verb, preset, truncated = scan.Truncated, elevated = true, deleted = 0, detail = Loc.Tr("Нечего очищать.") });
             return ExitOk;
         }
-        if (batch.Ok) ScheduledMaintenanceService.RecordRun(preset, receipt.Deleted, receipt.RecycledBytes);
         var cleanOk = batch.Ok && receipt.Failed == 0 && !receipt.TimedOut
             && receipt.AuditWriteFailures == 0 && receipt.AuditSkipped == 0;
+        var status = cleanOk ? "ok" : receipt.Deleted > 0 ? "partial" : "failed";
+        ScheduledMaintenanceService.RecordRun(LastMaintenanceRun.Create(verb, preset, permanent, status,
+            receipt.Deleted, permanent ? receipt.FreedBytes : receipt.RecycledBytes, scan.Truncated));
         Write(new
         {
             ok = cleanOk,
-            status = cleanOk ? "ok" : (receipt.Deleted > 0 ? "partial" : "failed"),
+            status,
+            truncated = scan.Truncated,
             verb,
             preset,
             elevated = true,
@@ -441,35 +456,21 @@ internal static class CliRunner
                 Write(new { ok = false, error = Loc.Tr("Для применения профиля требуется --yes."), changes = preview.Changes });
                 return ExitUsage;
             }
-            var merged = ConfigProfileService.Merge(preview.Document!, settings);
-            string? scheduleDetail = null;
-            if (merged.ScheduledMaintenanceEnabled)
+            var proposed = preview.Proposed!;
+            var apply = ConfigProfileService.ApplyPreferences(proposed,
+                s => ScheduledMaintenanceService.Configure(s, Environment.ProcessPath ?? ""), s => SettingsStore.Save(s));
+            var complete = apply.Ok && preview.PendingTweaks.Length == 0;
+            Write(new
             {
-                var exe = Environment.ProcessPath ?? "";
-                var (okTask, taskDetail) = ScheduledMaintenanceService.Install(exe,
-                    ScheduledMaintenanceService.ScheduledPreset, merged.ScheduledMaintenanceHour, merged.ScheduledMaintenanceDays);
-                scheduleDetail = taskDetail;
-                if (!okTask)
-                {
-                    merged.ScheduledMaintenanceEnabled = false;
-                    SettingsStore.Save(merged);
-                    Write(new { ok = false, error = Loc.Tr("Профиль не применён: задача плановой очистки не создана. ") + taskDetail });
-                    return ExitError;
-                }
-            }
-            else if (ScheduledMaintenanceService.IsInstalled())
-            {
-                var (okTask, taskDetail) = ScheduledMaintenanceService.Uninstall();
-                scheduleDetail = taskDetail;
-                if (!okTask)
-                {
-                    Write(new { ok = false, error = Loc.Tr("Профиль частично применён: прежняя задача плановой очистки не удалена. ") + taskDetail });
-                    return ExitError;
-                }
-            }
-            SettingsStore.Save(merged);
-            Write(new { ok = true, applied = true, scheduleDetail, changes = preview.Changes });
-            return ExitOk;
+                ok = complete, applied = complete,
+                status = complete ? "ok" : apply.ScheduleApplied ? "partial" : "failed",
+                settingsApplied = apply.Ok, scheduleApplied = apply.ScheduleApplied,
+                scheduleDetail = apply.Detail,
+                changes = apply.Ok ? ConfigProfileService.Diff(settings, proposed) : [],
+                skippedTweaks = preview.PendingTweaks,
+                error = !apply.Ok ? apply.Detail : complete ? null : Loc.Tr("Примените твики отдельно через интерфейс OptiBox."),
+            });
+            return complete ? ExitOk : ExitError;
         }
         return Usage(Loc.Tr("Использование: --cli config export --out <file.json> | config import <file.json> [--yes]"));
     }

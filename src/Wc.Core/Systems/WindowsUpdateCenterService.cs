@@ -12,6 +12,11 @@ namespace Wc.Core.Systems;
 public sealed record WindowsUpdateOffer(string UpdateId, int RevisionNumber, string Title, string Kb,
     long MaxDownloadSizeBytes, bool Downloaded);
 
+public sealed record UpdateSearchResult(IReadOnlyList<WindowsUpdateOffer> Offers, int? Total, string? Error)
+{
+    public bool Incomplete => Error is not null || Total != Offers.Count;
+}
+
 public sealed record WindowsUpdateSelection(string UpdateId, int RevisionNumber);
 
 public sealed record WindowsUpdateInstallResult(bool Ok, int Installed, int Failed, bool RebootRequired,
@@ -26,9 +31,12 @@ public static class WindowsUpdateCenterService
     private static readonly Guid UpdateSessionClass = new("4CB43D7F-7EEE-4906-8698-60DA1C38F2FE");
     private const string UxSettings = @"HKLM:\SOFTWARE\Microsoft\WindowsUpdate\UX\Settings";
 
-    public static IReadOnlyList<WindowsUpdateOffer> SearchPending(bool online = false)
+    public static IReadOnlyList<WindowsUpdateOffer> SearchPending(bool online = false) => SearchDetailed(online).Offers;
+
+    public static UpdateSearchResult SearchDetailed(bool online = false)
     {
         var offers = new List<WindowsUpdateOffer>();
+        int? total = null;
         object? session = null, searcher = null, result = null, updates = null;
         try
         {
@@ -36,9 +44,11 @@ public static class WindowsUpdateCenterService
             searcher = ((dynamic)session).CreateUpdateSearcher();
             ((dynamic)searcher).Online = online;
             result = ((dynamic)searcher).Search("IsInstalled=0 AND IsHidden=0 AND Type='Software'");
-            if ((int)((dynamic)result).ResultCode != 2) return offers;
+            var code = (int)((dynamic)result).ResultCode;
+            if (code != 2) return new(offers, null, $"Windows Update ResultCode={code}");
             updates = ((dynamic)result).Updates;
-            var count = Math.Min(100, (int)((dynamic)updates).Count);
+            total = (int)((dynamic)updates).Count;
+            var count = Math.Min(100, total.Value);
             for (var i = 0; i < count; i++)
             {
                 object? uRc = null, idRc = null, kbRc = null;
@@ -67,11 +77,11 @@ public static class WindowsUpdateCenterService
                 }
                 finally { Release(kbRc); Release(idRc); Release(uRc); }
             }
-            return offers;
+            return new(offers, total, null);
         }
-        catch
+        catch (Exception ex) when (ex is not (OutOfMemoryException or AccessViolationException))
         {
-            return offers;
+            return new(offers, total, ex.Message);
         }
         finally
         {

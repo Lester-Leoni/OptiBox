@@ -21,11 +21,11 @@
    ```powershell
    powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -SkipPublish
    ```
-   Эталонные ожидания (на `3.0.0-alpha18`, срез после аудит-фиксов `C-1..C-4`/`M-1..M-11`/`L-1..L-14` и Feature Pack `F1–F17`):
+   Ориентиры для `3.0.0-alpha18` после [повторного аудита 19 пунктов](docs/REAUDIT_19.md) в обычной сессии без повышения прав
    - `Wc.Core`, `Wc.Agent`, `Wc.App`, `Wc.Tests` — `Release`, `0` ошибок, `0` предупреждений.
    - `OptiBox.exe --validate-catalogs catalog` и embedded — `6 file(s), 240 entries, errors 0, warnings 0` (5 rule-каталогов + `en.json`: основные три дают `174` записи, `apps-install.json` `48`, `apps-oem.json` `18`).
    - `tests\ReleaseSafety.Static.ps1` — `[OK] 54 static release checks`.
-   - `Wc.Tests` — `1174` пройдено, `10` пропущено (`[LiveFact]`), `0` провалено (`1184` всего; на хостах с запрещённым песочницей `reg.exe` локально в sandbox — 1 тест проверяется вне песочницы).
+   - `Wc.Tests` — `1212` пройдено, `10` пропущено (`[LiveFact]`), `0` провалено (`1222` всего). Сверять имена пропущенных тестов по свежему TRX и правилам `build.ps1`.
 3. **Перед любым изменением:**
    - Проверить затронутую подсистему в [docs/TECHNICAL.md](docs/TECHNICAL.md) и [КАРТА_ПРОЕКТА.md](КАРТА_ПРОЕКТА.md).
    - Убедиться, что сохранены инварианты из §4.
@@ -48,9 +48,9 @@
 | `src/Wc.Agent/` | Да | Dev/test-хост для `AgentHost` (`1` `.cs` файл) |
 | `src/Wc.App/` | Да | WinForms UI (`51` `.cs` файл: `48` в корне + `3` в `Cli/`, `asInvoker`, single-file `OptiBox.exe`, Clean Dark UI) |
 | `catalog/` | Да | 5 rule-файлов (`240` записей правил: `61`+`81`+`32` основных, `apps-install.json` `48`, `apps-oem.json` `18`) + `40` `protectedPackages`, `SCHEMA.md`, `i18n/en.json` (`174` заголовка + `13` групп); gate — `6 files / 240 entries` |
-| `tests/` | Да | `ReleaseSafety.Static.ps1` (`54` проверки) + `Wc.Tests/` (`72` `.cs` файла, `1184` теста) |
+| `tests/` | Да | `ReleaseSafety.Static.ps1` (`54` проверки) + `Wc.Tests/` (`73` файла `.cs`, `1222` теста) |
 | `tools/` | Да | Исторические генераторы `gen-cleaning.ps1`, `gen-apps.ps1` (закрыты `-AllowHistoricalRun`); ручные артефакты для приёмки на VM `VmAcceptance/` (`TestV3Installer` + `Invoke-OptiBoxVmChecks.ps1` — не собираются `build.ps1` и не попадают в `app/`/`dist/`) |
-| `app/`, `dist/` | Ignored | Удалены как устаревшие (`9:57 AM`, до S2–S11, аудит-фиксов и `F1–F17`); новая сборка создаётся командой `.\build.ps1` по запросу |
+| `app/`, `dist/` | Ignored | Пакеты для ручной проверки создаются только по явному запросу владельца. `-SkipPublish` их не обновляет. |
 | `_kudu_review/` | Ignored | Внешняя MIT-база для `tools/gen-cleaning.ps1`. **Не трогать.** |
 
 ---
@@ -62,7 +62,7 @@
 powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -SkipPublish
 
 # Быстрый прогон ключевых юнит-тестов
-dotnet test .\tests\Wc.Tests\Wc.Tests.csproj -c Release --nologo --filter "SecurityHardeningTests|CatalogValidatorTests|CatalogTextTests|LocalizationTests|PortAndDuplicateTests|SystemSecurityProbeTests"
+dotnet test .\tests\Wc.Tests\Wc.Tests.csproj -c Release --nologo --filter "Audit19RegressionTests|SecurityHardeningTests|CatalogValidatorTests|CatalogTextTests|LocalizationTests|PortAndDuplicateTests|SystemSecurityProbeTests"
 
 # Сборка тестируемого пакета (создаёт app\OptiBox.exe + dist\OptiBox-3.0.0-alpha18-deploy-TEST.zip)
 powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
@@ -84,6 +84,8 @@ $env:WC_RUN_LIVE_TESTS = '1'; dotnet test .\tests\Wc.Tests\Wc.Tests.csproj -c Re
 4. **Каталоги (`catalog/` + `CatalogValidator.cs`):** все `174` записи трёх основных файлов имеют `defaultSelected: false` (закрытые списки `apps-install` `48` и `apps-oem` `18` без предвыбора входят в общий build-gate `6 файлов / 240 записей`); в рантайме читаются только встроенные копии; `apps.json` ↔ `AppxService.ProtectedPackages` синхронизированы `40/40`; все `174` заголовка и `13` групп покрыты `catalog/i18n/en.json`.
 5. **UI, DPI и локализация (`src/Wc.App/`):** цвета/шрифты только из `UiTheme.cs` (общие шрифты не диспозить), `GraphicsPath` только через `using`/хелперы в `WcIcons.cs`, `g.Clear` перед `AntiAlias`, `UiTheme.AccentText` для контраста на `Accent`, `EnableHeadersVisualStyles = false` и `ApplyDarkScrollbars` на сетках/списках, `catch` на `async void` точках входа, все русские строки в `Loc.Tr(...)` с парами в `En*.cs`.
 6. **Скрипты PowerShell 5.1:** все `.ps1` с кириллицей обязаны сохранять **UTF-8 с BOM**; `Start-Process -ArgumentList` в `setup.ps1` получает только предэкранированную строку и полный путь System32 `powershell.exe` (контролирует `ReleaseSafety.Static.ps1`).
+7. **Перенос и восстановление.** Сохранять план и контрольные суммы в `Pending` до переключения пути. При неоднозначном состоянии файлов сохранять `Conflict` и возможность повтора. Для SQLite сохранять проверенную резервную копию при сбое VACUUM, исключить автоматическую перезапись базы.
+8. **Профили и расписание.** Соблюдать лимит 128 КиБ в обоих направлениях, сохранять пропущенные необязательные настройки. Расписание требует включённого CLI. Сбой чтения задачи не подтверждает её отсутствие.
 
 ---
 
@@ -97,11 +99,17 @@ $env:WC_RUN_LIVE_TESTS = '1'; dotnet test .\tests\Wc.Tests\Wc.Tests.csproj -c Re
 
 ## 6. Точка входа для аудитора (актуальный срез)
 
-- **Текущее состояние рабочей папки и сборки:**
-  - Устаревшие локальные сборки `app\`, `dist\`, `21` старый `.trx`-файл и временные скрипты `tests\Wc.Tests\TestResults\v3-notes\` удалены.
-  - Оставлен единственный актуальный зелёный лог полного офлайн-прогона `.\build.ps1 -SkipPublish`: `tests\Wc.Tests\TestResults\release-c6d9435ed48d453dad39376ab03c1cbd.trx` (`total=1184`, `passed=1174`, `failed=0`, `10` пропущено `[LiveFact]`).
-  - Исторические отчёты в корне (`AUDIT_REPORT.md`, `AUDIT_REPORT_FULL_2026-12-27.md`, `FEATURE_GAP_ANALYSIS.md`, `IMPLEMENTATION_PLAN_V2.md`, `IMPLEMENTATION_PLAN_V3.md`, `REMEDIATION_PLAN.md`) сохранены в Git как справочный контекст.
-  - **Мёртвый код (кандидат на удаление):** `src/Wc.Core/Clean/DeleteProbe.cs` имеет `0` внешних ссылок в `src/` и `tests/`; оставлен нетронутым, чтобы не сбрасывать валидность последнего `.trx`.
+### Повторный аудит 19 пунктов
+
+- [Матрица исправлений, доказательства и ограничения](docs/REAUDIT_19.md) охватывает К01, В01–В12 и Н01–Н06. Пять оптимизаций касаются сравнения снимков, резервирования и чтения файлов, повторных операций, записи журнала и фонового опроса виджета.
+- В [Audit19RegressionTests.cs](tests/Wc.Tests/Audit19RegressionTests.cs) добавлено 38 проверок. В полном офлайн-прогоне результаты 1184 прежних тестов сохранены. Актуальные счётчики приведены в §1. Версия, зависимости и 45 операций агента остались прежними.
+- При возобновлении работы проверить перенос после прерывания, VACUUM, сбои Планировщика и настроек, отмену и длительную работу виджета по [плану VM, §4.6](docs/VM_ACCEPTANCE_V3.md). Живая приёмка остаётся открытой.
+- Логи `tests/Wc.Tests/TestResults/release-*.trx` остаются локальными. Путь к конкретному результату брать из вывода текущей сборки.
+
+### Предыдущие этапы
+
+Счётчики далее и в §§7–9 относятся к моменту завершения соответствующего этапа.
+
 - **Исправления комплексного аудита (см. коммит `Audit remediation: fix C-1..C-4, M-1..M-10, L-1..L-14 and add regression tests`):**
   - **Критичные (`C-1`–`C-4`):** WUA COM `installResult.GetUpdateResult(i)` / `toInstall.Item(i).Title` / `installResult.RebootRequired` (`WindowsUpdateCenterService.cs`); запрет вложенных путей `IsNestedPath` и `SafeFileOps.EnsureSafeDirectory` + честные ошибки `MoveContents` (`UserEnvironmentServices.cs`); устранение TOCTOU в `ExportDrivers` через admin-only staging + HMAC-манифест + `CopyFileNoFollow` (`DriverCenterService.cs`, `AgentHost.cs`); замена PS 7 `$psi.ArgumentList` на `Format-QuotedArgs` + `$psi.Arguments` в `tools/VmAcceptance/Invoke-OptiBoxVmChecks.ps1`.
   - **Важные (`M-1`–`M-10`):** кэш подписей `SignatureOf` с TTL 5 мин + реальный `Stopwatch` + строгий regex `O=Microsoft Corporation` (`ProcessSampler.cs`); `try/catch` вокруг разбора `CleanExecute` в `ComputeBatchDeadline`; атомарный `_dispatched` guard и возврат `bool` из `SendFrame` (`PipeBrokerProtocol.cs`, `Broker.cs`); лимитированное чтение `ReadAllBytesNoFollowLimited` / `ReadAllTextNoFollowLimited` (`SafeFileOps.cs` и 10 потребителей); единая проверка `IsSuccessfulChange`/`!IsError` и частичных ошибок (`AgentHost.cs`, `TaskManager.cs`, `WindowsUpdateCenterService.cs`); честные сообщения об отмене/таймаутах/аудите `wipe-audit.jsonl` в `WcPaths.AuditDir`; `-MaxEvents 201` и разделение `dumpAccessible` vs `0` (`ReliabilitySummaryService.cs`); `O(F*depth)` `ComputeDiff` + `MaxDirsPerSnapshot = 200_000` + проверка `TrackingId` (`InstallSnapshotService.cs`); запрет `--confirm-token` + `--what-if` и честные статусы в `CliRunner.cs`; чтение `UserSyncRoots` в `CloudFootprintService.cs`.
@@ -112,15 +120,15 @@ $env:WC_RUN_LIVE_TESTS = '1'; dotnet test .\tests\Wc.Tests\Wc.Tests.csproj -c Re
   - `catalog/apps-install.json` расширен с `18` до `48` записей (`CatalogValidatorTests.cs` обновлён на `240`).
   - `src/Wc.Core/Settings/AppSettings.cs` добавлены `CacheAlertThresholdMb` (по умолчанию `0`) и `LastCacheAlertUtc`.
   - `src/Wc.Core/Localization/EnFeaturePack.cs` (подключён в `EnStrings.cs`) и `tests/Wc.Tests/FeaturePackTests.cs` (`+12` тестов).
-  - **Статус UI:** `src/Wc.App/MainForm.FeaturePack.cs` (подключён в `MainForm.SystemCenter.cs`) выводит **11 кнопок** (`F2`, `F3`, `F5`, `F6`, `F7` экспорт, `F8`, `F10`, `F12`/`F17`, `F14`, `F15`, `F16`); оставшиеся **6 модулей** (`F1`, `F4`, `F9`, `F11`, `F13`, `F7` импорт/pin) готовы и покрыты тестами в `Wc.Core` для подключения на этапе редизайна UI.
-  - `WcCapability` оставлен закрытым и неизменным (**`45`** операций). Scoop/Chocolatey сознательно отложены (отдельная поверхность доверия цепочки поставок).
+  - **Статус UI:** `src/Wc.App/MainForm.FeaturePack.cs` (подключён в `MainForm.SystemCenter.cs`) выводит **11 кнопок** (`F2`, `F3`, `F5`, `F6`, `F7` экспорт, `F8`, `F10`, `F12`/`F17`, `F14`, `F15`, `F16`); в UI ещё не подключены `F1`, `F4`, `F9`, `F11`, `F13` и разбор файла `F7`. Кнопка экспорта WinGet выгружает все 48 позиций каталога. `ImportFromFile` возвращает список идентификаторов пакетов. Установка и фиксация версий в этот метод не входят.
+  - `WcCapability` оставлен закрытым и неизменным (**45** операций). Scoop/Chocolatey сознательно отложены (отдельная поверхность доверия цепочки поставок).
 - **Намеренно сохранённые границы (не баги, не ослаблять при аудите):**
   1. `"PathHash":"unavailable"` в `deletion-audit.jsonl` при обычной не-elevated очистке — ожидаемое поведение (`C:\ProgramData\OptiBox\journal.key` закрыт ACL для SYSTEM + Administrators).
   2. Пакетное обновление WinGet не переведено в elevated-брокер (закрытый enum `WcCapability` содержит `45` операций, см. §4.1).
   3. Защита прав UI `asInvoker`, отсутствие удаления точек восстановления навсегда и отсутствие изменения хранилища сертификатов в `install.ps1`.
 - **План дальнейшей работы для следующего агента:**
   1. **Живая приёмка на одноразовой Windows VM (`VM-1..VM-15`):** не выполнялась на рабочей машине; прогон по `docs/VM_ACCEPTANCE_V3.md` и `tools/VmAcceptance/Invoke-OptiBoxVmChecks.ps1 -IAmOnDisposableVm` (включая живой WUA COM, staged `pnputil` export, OneDrive reparse-подпапки, `install.ps1`/`setup.ps1`, USB eject, WSL `.tar`, DPI 125–200%).
-  2. **Редизайн UI и выделение `Wc.Widgets`:** ядро `Wc.Core` готово и не зависит от WinForms (`ProtectedData` только), жёстко закодированных шрифтов/RGB вне `UiTheme.cs`/`WcIcons.cs` нет, `SystemLoadWidget.cs` общается с `MainForm` только через события. На этом этапе подключить оставшиеся 6 сервисов `F1`, `F4`, `F9`, `F11`, `F13`, `F7` импорт/pin и удалить неиспользуемый `DeleteProbe.cs` (с повторным прогоном `.\build.ps1 -SkipPublish`).
+  2. **Редизайн UI и выделение `Wc.Widgets`:** ядро `Wc.Core` готово и не зависит от WinForms (`ProtectedData` только), жёстко закодированных шрифтов/RGB вне `UiTheme.cs`/`WcIcons.cs` нет, `SystemLoadWidget.cs` общается с `MainForm` только через события. На этом этапе подключить оставшиеся 6 сервисов `F1`, `F4`, `F9`, `F11`, `F13`, `F7` разбор списка пакетов и удалить неиспользуемый `DeleteProbe.cs` (с повторным прогоном `.\build.ps1 -SkipPublish`).
   3. Проверить рост хэндлов (`~1112 → 1225`) на длинной сессии с WinGet COM API и вёрстку карточки `HomeBrowserCaches` на узких окнах и DPI 125–200%.
 
 ---

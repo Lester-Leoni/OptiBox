@@ -132,7 +132,7 @@ try {
         $buildExit = $LASTEXITCODE
         Write-Host ("build.ps1 exit={0}" -f $buildExit)
         if ($buildExit -ne 0) { throw ("VM-1 offline build failed with exit code {0}" -f $buildExit) }
-        Write-Host ("Expected total at Plan v3 post-S10 prep: 1162 total, 0 failed outside sandbox (10 [LiveFact] skipped unless WC_RUN_LIVE_TESTS=1). Verify exact names in fresh .trx.")
+        Write-Host ("Compare the fresh .trx totals and exact skipped test names with docs/VM_ACCEPTANCE_V3.md section 4.1 and build.ps1.")
     }
 
     if ($RunLiveTests) {

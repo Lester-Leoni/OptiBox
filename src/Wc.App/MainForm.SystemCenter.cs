@@ -39,6 +39,14 @@ public sealed partial class MainForm
 
     private void SysLog(string text) => OnUi(() => AppendLog(_logSystem, text));
 
+    private async Task RunToolAsync(Button button, Func<Task> action)
+    {
+        if (!button.Enabled || button.IsDisposed) return;
+        button.Enabled = false;
+        try { await RunSysUi(action); }
+        finally { if (!button.IsDisposed) button.Enabled = true; }
+    }
+
     private async Task RunSysUi(Func<Task> action)
     {
         try { await action(); }
@@ -143,18 +151,21 @@ public sealed partial class MainForm
         var btnHours = SysButton(Loc.Tr("Активные часы…"), false, WcIconKind.Journal);
         var btnPause = SysButton(Loc.Tr("Пауза обновлений…"), false, WcIconKind.Warning);
         var btnWuRepair = SysButton(Loc.Tr("Починить компоненты (DISM+SFC)"), false, WcIconKind.Maintenance);
-        btnOffers.Click += async (_, _) => await RunSysUi(async () =>
+        btnOffers.Click += async (_, _) => await RunToolAsync(btnOffers, async () =>
         {
             OnUi(() => _sysWuStatus.Text = Loc.Tr("Опрашиваем список доступных обновлений…"));
-            var offers = await Task.Run(() => WindowsUpdateCenterService.SearchPending(false));
+            var search = await Task.Run(() => WindowsUpdateCenterService.SearchDetailed(false));
             OnUi(() =>
             {
-                _sysWuOfferRows = offers.ToArray();
+                _sysWuOfferRows = search.Offers.ToArray();
                 _sysWuOffers.Items.Clear();
                 foreach (var o in _sysWuOfferRows)
                     _sysWuOffers.Items.Add($"{o.Title} · {o.Kb} · {ByteSize.Format(o.MaxDownloadSizeBytes)}{(o.Downloaded ? " · " + Loc.Tr("загружено") : "")}");
-                _sysWuStatus.Text = _sysWuOfferRows.Length == 0
-                    ? Loc.Tr("Нет доступных обновлений (или список ещё не загружен — откройте Центр обновлений Windows).")
+                _sysWuStatus.Text = search.Incomplete
+                    ? Loc.Tr($"Список обновлений неполный. Получено: {_sysWuOfferRows.Length}.") + " " +
+                        (search.Error ?? Loc.Tr($"Всего: {search.Total}."))
+                    : _sysWuOfferRows.Length == 0
+                    ? Loc.Tr("Доступных обновлений не найдено.")
                     : Loc.Tr($"Доступно обновлений: {_sysWuOfferRows.Length}. Отметьте нужные и нажмите «Установить выбранные».");
             });
         });
@@ -761,7 +772,7 @@ public sealed partial class MainForm
             var (ok, detail) = ConfigProfileService.Export(_settings, dlg.FileName);
             SysLog(detail);
         };
-        btnCfgImport.Click += async (_, _) =>
+        btnCfgImport.Click += async (_, _) => await RunToolAsync(btnCfgImport, async () =>
         {
             using var dlg = new OpenFileDialog { Filter = "Профиль OptiBox (*.json)|*.json|Все файлы (*.*)|*.*", Multiselect = false };
             if (dlg.ShowDialog(this) != DialogResult.OK) return;
@@ -788,35 +799,31 @@ public sealed partial class MainForm
                 Environment.NewLine + Loc.Tr("Явно разрешить их включение?"))))
                 return;
 
-            var merged = ConfigProfileService.Merge(preview.Document, _settings);
+            var merged = preview.Proposed!;
+            var result = await Task.Run(() => ConfigProfileService.ApplyPreferences(merged,
+                s => ScheduledMaintenanceService.Configure(s, _agentPath), s => SettingsStore.Save(s)));
+            SysLog(result.Detail);
+            if (!result.Ok || IsDisposed || Disposing) return;
             CopySettingsInto(_settings, merged);
-            SaveSettings();
             UiTheme.Apply(this, _settings.DarkTheme);
             if (_settings.Widget.Enabled && _settings.FeatureFlags.EnableWidget) ShowWidget(); else HideWidget();
-            var schedEnabled = _settings.ScheduledMaintenanceEnabled;
-            var schedHour = _settings.ScheduledMaintenanceHour;
-            var schedDays = _settings.ScheduledMaintenanceDays;
-            var (okS, detailS) = await Task.Run(() => schedEnabled
-                ? ScheduledMaintenanceService.Install(_agentPath, ScheduledMaintenanceService.ScheduledPreset, schedHour, schedDays)
-                : ScheduledMaintenanceService.Uninstall());
-            SysLog(detailS);
-            if (!okS && schedEnabled) { _settings.ScheduledMaintenanceEnabled = false; SaveSettings(); }
-            else if (!okS && !schedEnabled)
-            {
-                // Task still exists after a failed uninstall — do not display a false disabled state.
-                _settings.ScheduledMaintenanceEnabled = true;
-                SaveSettings();
-                OnUi(() => { if (_sysScheduledEnabled is not null) _sysScheduledEnabled.Checked = true; });
-                SysLog(Loc.Tr("[ОТКАЗ] Расписание в Планировщике не удалено — настройка оставлена включённой, повторите отключение позже."));
-            }
+            _sysScheduledEnabled.Checked = merged.ScheduledMaintenanceEnabled;
+            _sysScheduledHour.SelectedIndex = merged.ScheduledMaintenanceHour;
+            _sysScheduledDays.SelectedIndex = merged.ScheduledMaintenanceDays - 1;
+            _sysBackgroundChecks.Checked = merged.BackgroundChecksEnabled;
+            if (!_sysInterval.Items.Contains(merged.BackgroundCheckIntervalHours)) _sysInterval.Items.Add(merged.BackgroundCheckIntervalHours);
+            _sysInterval.SelectedItem = merged.BackgroundCheckIntervalHours;
+            _sysNotifyLowDisk.Checked = merged.NotifyLowDisk;
+            _sysNotifyUpdates.Checked = merged.NotifyUpdates;
             UpdateAutomationUi();
-            SysLog(Loc.Tr("Профиль применён. Тема и виджет обновлены сразу; язык интерфейса — после перезапуска."));
+            StartBackgroundChecks();
+            SysLog(Loc.Tr("Настройки сохранены. Твики применяются отдельно."));
             var importedTweaks = (preview.Document.Settings.EnabledTweaks ?? [])
                 .Where(id => CustomizeService.Find(id) is not null).ToHashSet(StringComparer.Ordinal);
-            var currentTweaks = ConfigProfileService.ProbeEnabledTweaks();
-            if (!currentTweaks.OrderBy(x => x, StringComparer.Ordinal).SequenceEqual(importedTweaks.OrderBy(x => x, StringComparer.Ordinal), StringComparer.Ordinal))
+            if (preview.PendingTweaks.Length > 0)
             {
                 var items = CustomizeService.Applicable()
+                    .Where(d => preview.PendingTweaks.Contains(d.Id, StringComparer.Ordinal))
                     .Select(d => new BrokerJobs.CustomizeItemPayload(d.Id, importedTweaks.Contains(d.Id)))
                     .ToArray();
                 if (items.Length > 0)
@@ -830,7 +837,7 @@ public sealed partial class MainForm
                             : Loc.Tr($"Твики: применено {dto.Applied}, пропущено {dto.Skipped}, отказов {dto.Refused}."));
                     });
             }
-        };
+        });
         body.Controls.Add(MakeButtonRow(btnCfgExport, btnCfgImport));
 
         // W6: scheduled maintenance via Task Scheduler (opt-in, fixed action, \OptiBox\ folder)
@@ -856,6 +863,12 @@ public sealed partial class MainForm
             var hour = Math.Clamp(_sysScheduledHour.SelectedIndex, 0, 23);
             var days = Math.Clamp(_sysScheduledDays.SelectedIndex + 1, 1, 7);
             var enabled = _sysScheduledEnabled.Checked;
+            if (enabled && !_settings.FeatureFlags.EnableCli)
+            {
+                _sysScheduledEnabled.Checked = false;
+                SysLog(ScheduledMaintenanceService.CliRequired);
+                return;
+            }
             const string preset = ScheduledMaintenanceService.ScheduledPreset;
             btnScheduledApply.Enabled = false;
             try
@@ -874,11 +887,11 @@ public sealed partial class MainForm
                 }
                 else
                 {
-                    // Do not claim a state the Task Scheduler did not confirm.
-                    if (!enabled) { _sysScheduledEnabled.Checked = true; _settings.ScheduledMaintenanceEnabled = true; }
-                    else { _settings.ScheduledMaintenanceEnabled = false; _sysScheduledEnabled.Checked = false; }
-                    SaveSettings();
+                    _sysScheduledEnabled.Checked = _settings.ScheduledMaintenanceEnabled;
+                    _sysScheduledHour.SelectedIndex = _settings.ScheduledMaintenanceHour;
+                    _sysScheduledDays.SelectedIndex = _settings.ScheduledMaintenanceDays - 1;
                 }
+                StartBackgroundChecks();
                 UpdateAutomationUi();
             }
             catch (Exception ex) { SysLog(Loc.Tr("[ОШИБКА] ") + ex.Message); }
@@ -943,7 +956,7 @@ public sealed partial class MainForm
         var lastRun = ScheduledMaintenanceService.ReadLastRun();
         var lastRunText = lastRun is null
             ? Loc.Tr("плановая очистка ещё не запускалась")
-            : Loc.Tr($"последний запуск: {lastRun.Utc.ToLocalTime():yyyy-MM-dd HH:mm} (пресет {lastRun.Preset}, в корзину {lastRun.Recycled} файлов)");
+            : lastRun.Describe();
         _sysAutomationStatus.Text = (_settings.BackgroundChecksEnabled
             ? Loc.Tr($"Фоновые проверки включены; интервал: {_settings.BackgroundCheckIntervalHours} ч; последняя: {last}.")
             : Loc.Tr("Фоновые проверки выключены."))
@@ -953,7 +966,12 @@ public sealed partial class MainForm
 
     private void StartBackgroundChecks()
     {
-        if ((!_settings.BackgroundChecksEnabled && !_settings.ScheduledMaintenanceEnabled) || IsDisposed) return;
+        if (IsDisposed || Disposing) return;
+        if (!ScheduledMaintenanceService.NeedsTimer(_settings.BackgroundChecksEnabled, _settings.ScheduledMaintenanceEnabled))
+        {
+            _backgroundTimer?.Stop();
+            return;
+        }
         _backgroundTimer ??= new System.Windows.Forms.Timer { Interval = 15 * 60 * 1000 };
         _backgroundTimer.Tick -= BackgroundTimerTick;
         _backgroundTimer.Tick += BackgroundTimerTick;
@@ -974,7 +992,7 @@ public sealed partial class MainForm
         if (_focusSessionActive) return;
         if (!await _backgroundCheckGate.WaitAsync(0)) return; // never overlap WU/WinGet probes
         try { await CheckBackgroundCoreAsync(force); }
-        finally { _backgroundCheckGate.Release(); }
+        finally { if (!IsDisposed && !Disposing) _backgroundCheckGate.Release(); }
     }
 
     private async Task CheckBackgroundCoreAsync(bool force)
@@ -987,7 +1005,7 @@ public sealed partial class MainForm
             var lastRun = ScheduledMaintenanceService.ReadLastRun();
             if (lastRun is not null && lastRun.Utc > (_settings.LastNotifiedMaintenanceUtc ?? DateTime.MinValue))
             {
-                findings.Add(Loc.Tr($"Плановая очистка выполнена: {lastRun.Utc.ToLocalTime():yyyy-MM-dd HH:mm}, пресет {lastRun.Preset}, в корзину {lastRun.Recycled} файлов ({ByteSize.Format(lastRun.RecycledBytes)})."));
+                findings.Add(lastRun.Describe());
                 _settings.LastNotifiedMaintenanceUtc = lastRun.Utc;
                 try { SaveSettings(); } catch { }
             }

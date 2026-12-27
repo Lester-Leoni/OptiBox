@@ -207,5 +207,7 @@ public sealed partial class MainForm
         target.NotifyUpdates = source.NotifyUpdates;
         target.InstalledUtc = source.InstalledUtc;
         target.LastMaintenanceUtc = source.LastMaintenanceUtc;
+        target.CacheAlertThresholdMb = source.CacheAlertThresholdMb;
+        target.LastCacheAlertUtc = source.LastCacheAlertUtc;
     }
 }

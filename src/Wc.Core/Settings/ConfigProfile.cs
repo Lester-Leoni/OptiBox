@@ -45,7 +45,11 @@ public sealed class ConfigProfileSettings
 }
 
 public sealed record ConfigProfilePreview(bool Ok, string Error, string FilePath,
-    ConfigProfileDocument? Document, string[] Changes);
+    ConfigProfileDocument? Document, string[] Changes)
+{
+    public AppSettings? Proposed { get; init; }
+    public string[] PendingTweaks { get; init; } = [];
+}
 
 /// <summary>W4: export / preview / apply of <see cref="ConfigProfileDocument"/>. Import is never
 /// applied automatically: the caller shows the diff first and applies only after confirmation.</summary>
@@ -131,13 +135,49 @@ public static class ConfigProfileService
         try
         {
             var doc = FromSettings(settings, enabledTweaks ?? ProbeEnabledTweaks());
-            SafeFileOps.WriteAllTextNoFollow(path, JsonSerializer.Serialize(doc, WriteOptions));
+            var bytes = JsonSerializer.SerializeToUtf8Bytes(doc, WriteOptions);
+            if (bytes.Length > MaxProfileBytes)
+                return (false, Loc.Tr($"Файл профиля больше {MaxProfileBytes / 1024} КБ."));
+            SafeFileOps.WriteAllBytesNoFollow(path, bytes);
             return (true, Loc.Tr($"Профиль настроек сохранён: {path}"));
         }
         catch (Exception ex)
         {
             return (false, Loc.Tr($"Не удалось сохранить профиль: {ex.Message}"));
         }
+    }
+
+    // A partial v1 profile inherits omitted preferences, including nested widget/feature flags.
+    private static Dictionary<string, object> Overlay(JsonElement baseline, JsonElement patch)
+    {
+        if (patch.ValueKind != JsonValueKind.Object) throw new JsonException();
+        var result = baseline.EnumerateObject().ToDictionary(x => x.Name, x => (object)x.Value, StringComparer.OrdinalIgnoreCase);
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var prop in patch.EnumerateObject())
+        {
+            if (!seen.Add(prop.Name) || prop.Value.ValueKind == JsonValueKind.Null
+                || !result.TryGetValue(prop.Name, out var previous)) throw new JsonException(prop.Name);
+            var existing = (JsonElement)previous;
+            result[prop.Name] = existing.ValueKind == JsonValueKind.Object
+                ? Overlay(existing, prop.Value) : prop.Value;
+        }
+        return result;
+    }
+
+    internal static ConfigProfileDocument ParseProfile(string text, AppSettings current, string[] tweaks)
+    {
+        using var input = JsonDocument.Parse(text);
+        var root = input.RootElement;
+        if (root.ValueKind != JsonValueKind.Object) throw new JsonException();
+        var names = root.EnumerateObject().Select(p => p.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (!names.Contains("schema") || !names.Contains("app") || !names.Contains("settings"))
+            throw new JsonException("schema, app, settings");
+        var settings = root.EnumerateObject().First(p => p.Name.Equals("settings", StringComparison.OrdinalIgnoreCase)).Value;
+        if (settings.ValueKind != JsonValueKind.Object || !settings.EnumerateObject().Any()) throw new JsonException("settings");
+        using var defaults = JsonDocument.Parse(JsonSerializer.Serialize(FromSettings(current, tweaks), WriteOptions));
+        var merged = Overlay(defaults.RootElement, root);
+        return JsonSerializer.Deserialize<ConfigProfileDocument>(JsonSerializer.Serialize(merged), StrictReadOptions)
+            ?? throw new JsonException();
     }
 
     public static ConfigProfilePreview PreviewImport(string path, AppSettings current)
@@ -153,10 +193,11 @@ public static class ConfigProfileService
             if (SafeFileOps.IsReparsePoint(path))
                 return new ConfigProfilePreview(false, Loc.Tr("Файл профиля является ссылкой — отклонено."), path, null, []);
             var text = SafeFileOps.ReadAllTextNoFollowLimited(path, MaxProfileBytes, Encoding.UTF8);
+            var currentTweaks = ProbeEnabledTweaks();
             ConfigProfileDocument? doc;
             try
             {
-                doc = JsonSerializer.Deserialize<ConfigProfileDocument>(text, StrictReadOptions);
+                doc = ParseProfile(text, current, currentTweaks);
             }
             catch (JsonException ex)
             {
@@ -169,9 +210,11 @@ public static class ConfigProfileService
                 return new ConfigProfilePreview(false, Loc.Tr("Файл не является профилем OptiBox."), path, null, []);
             if (doc.Settings is null)
                 return new ConfigProfilePreview(false, Loc.Tr("В профиле нет раздела настроек."), path, null, []);
+            if (doc.Settings.ScheduledMaintenanceEnabled && !doc.Settings.FeatureFlags.EnableCli)
+                return new(false, Systems.ScheduledMaintenanceService.CliRequired, path, null, []);
             var merged = Merge(doc, current);
             var diff = Diff(current, merged).ToList();
-            var currentTweaks = ProbeEnabledTweaks();
+            string[] pending = [];
             var profileTweaks = (doc.Settings.EnabledTweaks ?? [])
                 .Where(id => Customize.CustomizeService.Find(id) is not null)
                 .Distinct(StringComparer.Ordinal).OrderBy(x => x, StringComparer.Ordinal).ToArray();
@@ -179,9 +222,10 @@ public static class ConfigProfileService
             {
                 var toEnable = profileTweaks.Except(currentTweaks, StringComparer.Ordinal).ToArray();
                 var toDisable = currentTweaks.Except(profileTweaks, StringComparer.Ordinal).ToArray();
+                pending = toEnable.Concat(toDisable).ToArray();
                 diff.Add($"Твики персонализации — включить: {(toEnable.Length > 0 ? string.Join(", ", toEnable) : "—")}; выключить: {(toDisable.Length > 0 ? string.Join(", ", toDisable) : "—")}");
             }
-            return new ConfigProfilePreview(true, "", path, doc, diff.ToArray());
+            return new ConfigProfilePreview(true, "", path, doc, diff.ToArray()) { Proposed = merged, PendingTweaks = pending };
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -223,6 +267,8 @@ public static class ConfigProfileService
             InstalledUtc = current.InstalledUtc,
             LastMaintenanceUtc = current.LastMaintenanceUtc,
             LastBackgroundCheckUtc = current.LastBackgroundCheckUtc,
+            CacheAlertThresholdMb = current.CacheAlertThresholdMb,
+            LastCacheAlertUtc = current.LastCacheAlertUtc,
         };
         return merged.Normalized();
     }
@@ -242,9 +288,20 @@ public static class ConfigProfileService
         Add("Удалять мимо корзины по умолчанию", a.PermanentDeleteByDefault, b.PermanentDeleteByDefault);
         Add("Сворачивать в трей", a.MinimizeToTray, b.MinimizeToTray);
         Add("Напоминание об обслуживании, дн.", a.ReminderDays, b.ReminderDays);
-        Add("Исключения очистки", a.Exclusions.Length, b.Exclusions.Length);
-        Add("Запомненные правила очистки", a.RememberedCleanRules.Length, b.RememberedCleanRules.Length);
-        Add("Исключённые обновления WinGet", a.ExcludedPackageUpdates.Length, b.ExcludedPackageUpdates.Length);
+        void CompareSet(string label, string[] left, string[] right, StringComparer comparer)
+        {
+            foreach (var item in left.Except(right, comparer)) changes.Add($"{label} − {item}");
+            foreach (var item in right.Except(left, comparer)) changes.Add($"{label} + {item}");
+        }
+        CompareSet(Loc.Tr("Исключения очистки"), a.Exclusions, b.Exclusions, StringComparer.OrdinalIgnoreCase);
+        CompareSet(Loc.Tr("Запомненные правила очистки"), a.RememberedCleanRules, b.RememberedCleanRules, StringComparer.Ordinal);
+        CompareSet(Loc.Tr("Исключённые обновления WinGet"), a.ExcludedPackageUpdates, b.ExcludedPackageUpdates, StringComparer.Ordinal);
+        Add(Loc.Tr("Полные пути в журнале"), a.IncludeFullPathsInAudit, b.IncludeFullPathsInAudit);
+        Add(Loc.Tr("Уведомления о дисках"), a.NotifyLowDisk, b.NotifyLowDisk);
+        Add(Loc.Tr("Уведомления об обновлениях"), a.NotifyUpdates, b.NotifyUpdates);
+        Add(Loc.Tr("Виджет: скрывать в полноэкранном режиме"), a.Widget.HideFullscreen, b.Widget.HideFullscreen);
+        Add("X", a.Widget.X, b.Widget.X);
+        Add("Y", a.Widget.Y, b.Widget.Y);
         Add("Фоновые проверки", a.BackgroundChecksEnabled, b.BackgroundChecksEnabled);
         Add("Интервал фоновых проверок, ч", a.BackgroundCheckIntervalHours, b.BackgroundCheckIntervalHours);
         Add("Порог низкого места, %", a.LowDiskWarningPercent, b.LowDiskWarningPercent);
@@ -270,15 +327,26 @@ public static class ConfigProfileService
         Add("Виджет: уведомления о высокой памяти", a.Widget.NotifyHighMemory, b.Widget.NotifyHighMemory);
         Add("Виджет: порог уведомления ОЗУ, %", a.Widget.HighRamNotifyPercent, b.Widget.HighRamNotifyPercent);
         Add("Виджет: порог уведомления Commit, %", a.Widget.HighCommitNotifyPercent, b.Widget.HighCommitNotifyPercent);
-        Add("Виджет: белый список fullscreen", WhitelistPreview(a.Widget.HideFullscreenWhitelist),
-            WhitelistPreview(b.Widget.HideFullscreenWhitelist));
+        if (!new HashSet<string>(a.Widget.HideFullscreenWhitelist, StringComparer.OrdinalIgnoreCase)
+            .SetEquals(b.Widget.HideFullscreenWhitelist))
+            Add(Loc.Tr("Виджет: белый список fullscreen"), string.Join(", ", a.Widget.HideFullscreenWhitelist),
+                string.Join(", ", b.Widget.HideFullscreenWhitelist));
         return changes.ToArray();
     }
 
-    private static string WhitelistPreview(string[]? items)
+    public static (bool Ok, bool ScheduleApplied, string Detail) ApplyPreferences(AppSettings proposed,
+        Func<AppSettings, (bool Ok, string Detail)> configure, Action<AppSettings> save)
     {
-        var joined = string.Join(", ", items ?? []);
-        return joined.Length <= 240 ? joined : joined[..240] + "…";
+        if (proposed.ScheduledMaintenanceEnabled && !proposed.FeatureFlags.EnableCli)
+            return (false, false, Systems.ScheduledMaintenanceService.CliRequired);
+        var result = configure(proposed);
+        if (!result.Ok) return (false, false, result.Detail);
+        try { save(proposed); }
+        catch (Exception ex) when (ex is not (OutOfMemoryException or AccessViolationException))
+        {
+            return (false, true, Loc.Tr("Расписание применено, настройки сохранить не удалось. ") + ex.Message);
+        }
+        return (true, true, result.Detail);
     }
 
     private static string Show(object? value) => value switch
