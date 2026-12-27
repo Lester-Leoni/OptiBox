@@ -21,11 +21,11 @@
    ```powershell
    powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -SkipPublish
    ```
-   Ориентиры для `3.0.0-alpha18` после [повторного аудита 19 пунктов](docs/REAUDIT_19.md) в обычной сессии без повышения прав
+   Ориентиры для `3.0.0-alpha18` после редизайна **Obsidian Telemetry / Daylight Precision** и [повторного аудита 19 пунктов](docs/REAUDIT_19.md) в обычной сессии без повышения прав:
    - `Wc.Core`, `Wc.Agent`, `Wc.App`, `Wc.Tests` — `Release`, `0` ошибок, `0` предупреждений.
    - `OptiBox.exe --validate-catalogs catalog` и embedded — `6 file(s), 240 entries, errors 0, warnings 0` (5 rule-каталогов + `en.json`: основные три дают `174` записи, `apps-install.json` `48`, `apps-oem.json` `18`).
    - `tests\ReleaseSafety.Static.ps1` — `[OK] 56 static release checks`. Ещё 4 проверки упаковки запускаются из `build.ps1` на временных файлах.
-   - `Wc.Tests` — `1212` пройдено, `10` пропущено (`[LiveFact]`), `0` провалено (`1222` всего). Сверять имена пропущенных тестов по свежему TRX и правилам `build.ps1`.
+   - `Wc.Tests` — `1222` пройдено, `10` пропущено (`[LiveFact]`), `0` провалено (`1232` всего). Сверять имена пропущенных тестов по свежему TRX и правилам `build.ps1`.
 3. **Перед любым изменением:**
    - Проверить затронутую подсистему в [docs/TECHNICAL.md](docs/TECHNICAL.md) и [КАРТА_ПРОЕКТА.md](КАРТА_ПРОЕКТА.md).
    - Убедиться, что сохранены инварианты из §4.
@@ -44,11 +44,11 @@
 | `THIRD_PARTY_NOTICES.txt` | Да | Полные тексты MIT-лицензий (включая верифицированный `FluentCleaner`) |
 | `VERSION.txt`, `Directory.Build.props` | Да | Единый источник версии (`3.0.0-alpha18`) |
 | `build.ps1`, `setup.ps1`, `install.ps1` | Да | Пайплайн сборки/проверок/публикации, pre-elevation верификатор и ACL-установщик |
-| `src/Wc.Core/` | Да | Ядро (`132` `.cs` файлов): каталоги, брокер, журнал, очистка, статус/виджет, утилиты, Feature Pack, локализация |
+| `src/Wc.Core/` | Да | Ядро (`132` `.cs` файла): каталоги, брокер, журнал, очистка, статус/виджет, утилиты, Feature Pack, локализация (`DeleteProbe.cs` удалён) |
 | `src/Wc.Agent/` | Да | Dev/test-хост для `AgentHost` (`1` `.cs` файл) |
-| `src/Wc.App/` | Да | WinForms UI (`51` `.cs` файл: `48` в корне + `3` в `Cli/`, `asInvoker`, single-file `OptiBox.exe`, Clean Dark UI) |
+| `src/Wc.App/` | Да | WinForms UI (`53` `.cs` файла: `50` в корне + `3` в `Cli/`, `asInvoker`, single-file `OptiBox.exe`, Obsidian Telemetry / Daylight Precision UI) |
 | `catalog/` | Да | 5 rule-файлов (`240` записей правил: `61`+`81`+`32` основных, `apps-install.json` `48`, `apps-oem.json` `18`) + `40` `protectedPackages`, `SCHEMA.md`, `i18n/en.json` (`174` заголовка + `13` групп); gate — `6 files / 240 entries` |
-| `tests/` | Да | `ReleaseSafety.Static.ps1` (`56` проверок) + `BuildPackaging.Tests.ps1` (`4` проверки) + `Wc.Tests/` (`73` файла `.cs`, `1222` теста) |
+| `tests/` | Да | `ReleaseSafety.Static.ps1` (`56` проверок) + `BuildPackaging.Tests.ps1` (`4` проверки) + `Wc.Tests/` (`74` файла `.cs`, `1232` теста) |
 | `tools/` | Да | Исторические генераторы `gen-cleaning.ps1`, `gen-apps.ps1` (закрыты `-AllowHistoricalRun`); ручные артефакты для приёмки на VM `VmAcceptance/` (`TestV3Installer` + `Invoke-OptiBoxVmChecks.ps1` — не собираются `build.ps1` и не попадают в `app/`/`dist/`) |
 | `app/`, `dist/` | Ignored | Пакеты для ручной проверки создаются только по явному запросу владельца. `-SkipPublish` их не обновляет. |
 | `_kudu_review/` | Ignored | Внешняя MIT-база для `tools/gen-cleaning.ps1`. **Не трогать.** |
@@ -100,6 +100,15 @@ $env:WC_RUN_LIVE_TESTS = '1'; dotnet test .\tests\Wc.Tests\Wc.Tests.csproj -c Re
 
 ## 6. Точка входа для аудитора (актуальный срез)
 
+### Редизайн UI — Obsidian Telemetry (Dark) / Daylight Precision (Light)
+
+- **Токены и платформа:** `src/Wc.App/UiTheme.cs` (40 уникальных hex-значений в 20 парах `ThemeColor`, проверена 0 коллизий со статическими цветами, `EdgeHighlight`, единые радиусы `8/10/14/16/18`, фабрика шрифтов `Segoe UI Variable Display/Text` и `Cascadia Mono` с fallback на `Segoe UI` / `Consolas`); новый `src/Wc.App/WindowBackdrop.cs` (Win11 скругления углов `build >= 22000` и `Mica` `build >= 22621` с безопасным fallback на Win10 и `HighContrast`).
+- **Круговые шкалы и Pulse:** новый `src/Wc.App/WcRingGauge.cs` (сегментированное 360°-кольцо с мягким локальным свечением и опциональным внутренним `Commit`, скруглённая 240°-дуга и 260 мс ease-out интерполяция); удалён старый `WcDiskGauge.cs`. `SystemLoadWidget.cs` синхронизирует тему и меню через `ApplyTheme()`, рисует **3 карточки-кольца (`ОЗУ` | `Commit` | `ЦП`)** во всех режимах, кнопки **`—`/`□`** (`Mini` ↔ `Compact`/`Expanded`) и **`×`** (полное закрытие; если главное окно скрыто и не включён `MinimizeToTray` — завершение процесса). Клики по кольцам: `ОЗУ` → потребители памяти, `Commit` → `System32\taskmgr.exe`, `ЦП` → раздел «Система».
+- **Оболочка, `Ctrl+K` и навигация:** сгруппированный сайдбар (`МОНИТОР`, `ОЧИСТКА`, `СИСТЕМА`, `АУДИТ`), строка поиска `WcCommandTrigger` + оверлей `src/Wc.App/CommandPaletteDialog.cs` (`Ctrl+K`), кнопки **`Виджет`** и **`В трей`** в шапке (бейдж `asInvoker` удалён). В простом режиме при первом запуске открывается «Обслуживание», в расширенном — сразу «Система» (порядок KPI-колец: `ОЗУ` → `Вирт. память (Commit)` → `ЦП`); последний режим сохраняется в `OnFormClosing`.
+- **Исправления UX и отзывчивости:** коллизия `InkText`/`SurfaceColor` (`#F8FAFC` → `#F7F9FC`) устранена; в «Приватности» растянут `_privacyDetail` и выровнены фильтры/шаблон; в «Автозапуске» выровнен `WcComboBox` и добавлен tooltip на `—` («Системный компонент — только просмотр»); в «Сеть и утилиты» `RefreshDnsAdapters()` и `RefreshHostsList()` вынесены в `Task.Run`; нижняя плашка перезагрузки отображается только после реального изменения системы через OptiBox (`_sessionModifiedSystem` по `WcCapabilityPolicy.Categories`).
+- **Очистка и тесты:** удалён неиспользуемый `src/Wc.Core/Clean/DeleteProbe.cs`; добавлены `src/Wc.Core/Localization/EnRedesign.cs` (подключён в `EnStrings.cs`) и `tests/Wc.Tests/ObsidianRedesignTests.cs` (`+10` проверок). В `.gitignore` добавлена пользовательская папка макетов `optibox Дизайн/`.
+- **Сборка и тесты:** полный прогон `.\build.ps1` — `0` ошибок / `0` предупреждений, каталоги `6/240`, статика `56/56`, упаковка `4/4`, `Wc.Tests` **`1222` пройдено / `10` пропущено / `0` провалено (`1232` всего)**; опубликован свежий `app\OptiBox.exe` и `dist\OptiBox-3.0.0-alpha18-deploy-TEST.zip` (SHA-256: `5E92F3942A232ED6F8802CA2C01D1682FF5AD789BA4A7B86FB4649362989B1AB`).
+
 ### Повторный аудит 19 пунктов
 
 - [Матрица исправлений, доказательства и ограничения](docs/REAUDIT_19.md) охватывает К01, В01–В12 и Н01–Н06. Пять оптимизаций касаются сравнения снимков, резервирования и чтения файлов, повторных операций, записи журнала и фонового опроса виджета.
@@ -129,7 +138,7 @@ $env:WC_RUN_LIVE_TESTS = '1'; dotnet test .\tests\Wc.Tests\Wc.Tests.csproj -c Re
   3. Защита прав UI `asInvoker`, отсутствие удаления точек восстановления навсегда и отсутствие изменения хранилища сертификатов в `install.ps1`.
 - **План дальнейшей работы для следующего агента:**
   1. **Живая приёмка на одноразовой Windows VM (`VM-1..VM-15`):** не выполнялась на рабочей машине; прогон по `docs/VM_ACCEPTANCE_V3.md` и `tools/VmAcceptance/Invoke-OptiBoxVmChecks.ps1 -IAmOnDisposableVm` (включая живой WUA COM, staged `pnputil` export, OneDrive reparse-подпапки, `install.ps1`/`setup.ps1`, USB eject, WSL `.tar`, DPI 125–200%).
-  2. **Редизайн UI и выделение `Wc.Widgets`:** ядро `Wc.Core` готово и не зависит от WinForms (`ProtectedData` только), жёстко закодированных шрифтов/RGB вне `UiTheme.cs`/`WcIcons.cs` нет, `SystemLoadWidget.cs` общается с `MainForm` только через события. На этом этапе подключить оставшиеся 6 сервисов `F1`, `F4`, `F9`, `F11`, `F13`, `F7` разбор списка пакетов и удалить неиспользуемый `DeleteProbe.cs` (с повторным прогоном `.\build.ps1 -SkipPublish`).
+  2. **Дальнейшие UI-улучшения и опциональный `Wc.Widgets`:** редизайн WinForms (**Obsidian Telemetry / Daylight Precision**), группированный сайдбар, `Ctrl+K`, `WcRingGauge` и удаление `DeleteProbe.cs` / `WcDiskGauge.cs` выполнены. Осталось: при желании вынести **OptiBox Pulse** в отдельный модуль `Wc.Widgets` (WPF/WinUI 3) для настоящего GPU-Acrylic blur, и подключить оставшиеся 6 сервисов `FeaturePack` (`F1`, `F4`, `F9`, `F11`, `F13`, `F7` разбор списка пакетов) с повторным прогоном `.\build.ps1 -SkipPublish`.
   3. Проверить рост хэндлов (`~1112 → 1225`) на длинной сессии с WinGet COM API и вёрстку карточки `HomeBrowserCaches` на узких окнах и DPI 125–200%.
 
 ---

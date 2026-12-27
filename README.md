@@ -4,7 +4,7 @@
 
 [English](README.md) · [Русский](README.ru.md)
 
-> **`3.0.0-alpha18`** · No public binary release yet. After [19 audit fixes (Russian)](docs/REAUDIT_19.md), 1,212 offline tests passed and 10 live tests were skipped. [Disposable VM acceptance (Russian)](docs/VM_ACCEPTANCE_V3.md) is pending.
+> **`3.0.0-alpha18`** · No public binary release yet. After the **Obsidian Telemetry / Daylight Precision** UI redesign and [19 audit fixes (Russian)](docs/REAUDIT_19.md), 1,222 offline tests passed and 10 live tests were skipped. [Disposable VM acceptance (Russian)](docs/VM_ACCEPTANCE_V3.md) is pending.
 
 ---
 

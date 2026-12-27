@@ -11,10 +11,10 @@
 
 - **Платформа:** Windows 10 (2004 / build `19041`+) и Windows 11, `win-x64`.
 - **Рантайм:** .NET 10 (`global.json`: SDK `10.0.404`, `rollForward: latestPatch`).
-  - `src/Wc.Core` (`132` `.cs` файлов) — ядро логики и безопасности (`net10.0-windows10.0.19041.0`).
+  - `src/Wc.Core` (`132` `.cs` файла) — ядро логики и безопасности (`net10.0-windows10.0.19041.0`; неиспользуемый `DeleteProbe.cs` удалён).
   - `src/Wc.Agent` (`1` `.cs` файл) — dev/test-хост для запуска `AgentHost` (`net10.0-windows10.0.19041.0`).
-   - `src/Wc.App` (`51` `.cs` файл: `48` в корне + `3` в `Cli/`) — WinForms UI (`OptiBox.exe`, `net10.0-windows10.0.26100.0`, `PerMonitorV2`, single-file EXE).
-   - `tests/Wc.Tests` (73 файла `.cs`) — xUnit, 1222 теста. В обычной сессии 1212 проходят офлайн, ещё 10 требуют `[LiveFact]` на одноразовой VM.
+  - `src/Wc.App` (`53` `.cs` файла: `50` в корне + `3` в `Cli/`) — WinForms UI (`OptiBox.exe`, `net10.0-windows10.0.26100.0`, `PerMonitorV2`, single-file EXE, Obsidian Telemetry / Daylight Precision UI).
+  - `tests/Wc.Tests` (`74` файла `.cs`) — xUnit, `1232` теста. В обычной сессии `1222` проходят офлайн, ещё `10` требуют `[LiveFact]` на одноразовой VM.
 - **Единый бинарник:** публикуется только `OptiBox.exe` (`app.manifest` → `asInvoker`). При необходимости повышенных прав UI запускает собственный образ с флагом `--agent` через UAC (`Broker` → `AgentHost`).
 
 ```mermaid
@@ -130,10 +130,12 @@ flowchart LR
 
 ## 7. Архитектура UI (`src/Wc.App/`)
 
-- **Тема и шрифты:** все цвета и кэшированные шрифты берутся только из `UiTheme.cs`; общие шрифты никогда не диспозятся.
-- **Графика:** векторные GDI+ иконки `WcIcons.cs` (все `GraphicsPath` освобождаются через `FillRounded`/`DrawRounded`); в owner-drawn контролах `g.Clear(...)` вызывается до `SmoothingMode.AntiAlias`; галочки используют `UiTheme.AccentText`.
-- **Локализация:** все русские строки в UI обёрнуты в `Loc.Tr(...)` с парными переводами в `En*.cs` (проверяет `LocalizationTests`).
-- **Асинхронность:** `async void` точки входа обёрнуты в `try/catch`; `OnUi` проверяет `IsHandleCreated` и гонки закрытия; `BuildDuplicatesCard` и `StartupOverview` поддерживают отмену / ленивый фон; тёмные скроллбары `ApplyDarkScrollbars` и `EnableHeadersVisualStyles = false` применяются ко всем таблицам.
+- **Тема и шрифты (`UiTheme.cs`):** дизайн-система **Obsidian Telemetry (Dark)** / **Daylight Precision (Light)**; 20 пар `ThemeColor` со строго уникальными hex-ключами (0 коллизий со статическими цветами, все 11 WCAG AA проверок проходят); единые радиусы (`RadiusChip=8`, `RadiusControl=10`, `RadiusCard=14`, `RadiusHero=16`, `RadiusWidget=18`), `EdgeHighlight` (`1px` рамка); шрифтовая фабрика `Segoe UI Variable Display/Text` и `Cascadia Mono` с fallback на `Segoe UI` / `Consolas`. Общие шрифты никогда не диспозятся.
+- **DWM-подложка (`WindowBackdrop.cs`):** Windows 11 скругления углов (`build >= 22000`) и `Mica` (`build >= 22621`) для основных окон, безопасный fallback на Win10 (`19041+`) и `HighContrast`.
+- **Графика и круговые шкалы (`WcIcons.cs`, `WcRingGauge.cs`):** векторные GDI+ иконки `WcIcons.cs` (все `GraphicsPath` освобождаются через `using`/хелперы); единый `WcRingGauge` (сегментированное 360°-кольцо с локальным мягким свечением и опциональным внутренним `Commit`, плюс скруглённая 240°-дуга и 260 мс ease-out интерполяция); старый `WcDiskGauge.cs` удалён; в owner-drawn контролах `g.Clear(...)` вызывается до `SmoothingMode.AntiAlias`; `FoldedCorner` отключён.
+- **Навигация, `Ctrl+K` и виджет Pulse:** сгруппированный сайдбар (`МОНИТОР`, `ОЧИСТКА`, `СИСТЕМА`, `АУДИТ`), командная строка `WcCommandTrigger` + оверлей `CommandPaletteDialog.cs` (`Ctrl+K`), кнопки `Виджет` и `В трей` в шапке (бейдж `asInvoker` убран). В простом режиме открывается «Обслуживание», в расширенном — сразу «Система» (KPI-кольца: `ОЗУ` → `Вирт. память (Commit)` → `ЦП`); последний режим сохраняется в `OnFormClosing`. Виджет `SystemLoadWidget` показывает 3 карточки-кольца (`ОЗУ` → потребители памяти, `Commit` → `taskmgr.exe`, `ЦП` → «Система»), кнопки `—`/`□` (`Mini` ↔ `Compact`/`Expanded`) и `×` (закрытие; завершает OptiBox при скрытом главном окне и выключенном `MinimizeToTray`), поддерживает `ApplyTheme()` и остаётся работать в трее при закрытии главного окна.
+- **Локализация:** все русские строки в UI обёрнуты в `Loc.Tr(...)` с парными переводами в `En*.cs` (включая `EnRedesign.cs`; проверяет `LocalizationTests`).
+- **Асинхронность:** `async void` точки входа обёрнуты в `try/catch`; `OnUi` проверяет `IsHandleCreated` и гонки закрытия; `RefreshDnsAdapters()` и `RefreshHostsList()` в `MainForm.Tools.cs` выполняются в `Task.Run`; `BuildDuplicatesCard` и `StartupOverview` поддерживают отмену / ленивый фон; тёмные скроллбары `ApplyDarkScrollbars` и `EnableHeadersVisualStyles = false` применяются ко всем таблицам. Нижняя плашка перезагрузки на дашборде отображается только после реального изменения системы через OptiBox (`_sessionModifiedSystem` по `WcCapabilityPolicy.Categories`).
 
 ---
 
@@ -249,6 +251,6 @@ dotnet test .\tests\Wc.Tests\Wc.Tests.csproj -c Release --nologo --filter "Catal
 - `config import` без `--yes` возвращает предпросмотр допустимого профиля и код 2. После подтверждения проверять `status`, `settingsApplied`, `scheduleApplied` и `skippedTweaks`. Частичный результат даёт код 1. Твики применяются отдельно в GUI. Если после изменения задачи запись настроек не удалась, сверить задачу вручную.
 - Расписание требует включённого CLI. `ScheduledMaintenanceService` различает наличие, отсутствие и ошибку чтения задачи, после удаления проверяет состояние повторно. `maintenance run` пишет `Logs/last-maintenance.json`, ручной `clean` — `Logs/last-maintenance.json.manual.json`. Источник описывает команду, установить по нему инициатора запуска нельзя. `truncated` означает неполный обход. Объёмы для Корзины и окончательного удаления учитываются раздельно.
 
-### Проверка исходников
+### Проверка исходников (актуальный прогон)
 
-`.\build.ps1 -SkipPublish` собрал четыре проекта Release без ошибок и предупреждений. Проверены каталоги на диске и в сборке (6 файлов, 240 записей каждый раз), после исправления упаковки пройдено 56/56 статических проверок и 4/4 проверки упаковки. В обычной сессии из 1222 тестов прошли 1212, пропущено 10 `[LiveFact]`, провалов нет. Живые сценарии из §9 и [дополнения §4.6](VM_ACCEPTANCE_V3.md) остаются открытыми.
+Полный `.\build.ps1` собрал четыре проекта Release без ошибок и предупреждений (SDK `10.0.405`). Проверены каталоги на диске и в сборке (`6 file(s), 240 entries, errors 0, warnings 0`), пройдено `56/56` статических проверок и `4/4` проверки упаковки. В обычной сессии из `1232` тестов прошли **`1222`**, пропущено **`10`** `[LiveFact]`, провалов нет (TRX: `release-f0947bc0a74d465aac46afad866b84e2.trx`). Опубликован тестовый архив `dist\OptiBox-3.0.0-alpha18-deploy-TEST.zip` (SHA-256: `5E92F3942A232ED6F8802CA2C01D1682FF5AD789BA4A7B86FB4649362989B1AB`, manifest SHA-256: `ECCC9DC9721352707B8A2AF297A56B384575F51685543450B31E67011E0BA84F`). Живые сценарии из §9 и [дополнения §4.6](VM_ACCEPTANCE_V3.md) остаются открытыми.
