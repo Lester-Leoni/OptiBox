@@ -139,6 +139,8 @@ public sealed partial class MainForm : Form
             if (answer != DialogResult.Yes) { e.Cancel = true; _exiting = false; return; }
         }
 
+        if (!PromptFocusSessionBeforeExit(e)) return;
+
         if (_settings.ShouldHideOnClose(e.CloseReason == CloseReason.UserClosing, _exiting))
         {
             e.Cancel = true;
@@ -158,6 +160,7 @@ public sealed partial class MainForm : Form
         }
         StartBackgroundChecks();
         if (_settings.Widget.Enabled && _settings.FeatureFlags.EnableWidget) ShowWidget();
+        InitializeFocusSessionStartup();
     }
 
     protected override void OnFormClosed(FormClosedEventArgs e)
@@ -172,6 +175,7 @@ public sealed partial class MainForm : Form
             _widget.Dispose();
             _widget = null;
         }
+        DisposeFocusSessionResources();
         _tray.Visible = false;
         _tray.ContextMenuStrip?.Dispose();
         _tray.Dispose();
@@ -627,6 +631,8 @@ public sealed partial class MainForm : Form
         _trayAutoStart.CheckOnClick = true;
         _trayAutoStart.Click += (_, _) => SetAutoStart(_trayAutoStart.Checked);
         menu.Items.Add(_trayAutoStart);
+        _trayFocusSession.Visible = false;
+        menu.Items.Add(_trayFocusSession);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(Loc.Tr("Выход"), null, (_, _) => ExitFromTray());
         menu.Opening += (_, _) =>
@@ -634,6 +640,7 @@ public sealed partial class MainForm : Form
             _trayAutoStart.Checked = AutoStart.IsEnabled(_agentPath);
             _chkAutoStart.Checked = _trayAutoStart.Checked;
             _trayWidget.Checked = _widget is { Visible: true };
+            _trayFocusSession.Visible = _focusSessionActive;
         };
         _tray.ContextMenuStrip = menu;
         _tray.DoubleClick += (_, _) => ShowFromTray();

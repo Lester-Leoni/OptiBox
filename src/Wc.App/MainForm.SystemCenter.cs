@@ -74,6 +74,7 @@ public sealed partial class MainForm
         stack.Controls.Add(BuildWindowsUpdateCard());
         stack.Controls.Add(BuildDiskCard());
         stack.Controls.Add(BuildStorageHealthCard());
+        stack.Controls.Add(BuildFocusSessionCard());
         stack.Controls.Add(BuildProcessesCard());
         stack.Controls.Add(BuildCleanupExtrasCard());
         stack.Controls.Add(BuildDriversCard());
@@ -774,6 +775,7 @@ public sealed partial class MainForm
             if (importedFlags.EnableSecureWipe && !_settings.FeatureFlags.EnableSecureWipe) newlyEnabledRisks.Add("EnableSecureWipe");
             if (importedFlags.EnableOptionalFeatures && !_settings.FeatureFlags.EnableOptionalFeatures) newlyEnabledRisks.Add("EnableOptionalFeatures");
             if (importedFlags.EnableSysprep && !_settings.FeatureFlags.EnableSysprep) newlyEnabledRisks.Add("EnableSysprep");
+            if (importedFlags.EnableFocusSession && !_settings.FeatureFlags.EnableFocusSession) newlyEnabledRisks.Add("EnableFocusSession");
             if (newlyEnabledRisks.Count > 0 && !OnUi(() => ConfirmHomeAction(
                 Loc.Tr("Профиль дополнительно включает рискованные возможности: ") + string.Join(", ", newlyEnabledRisks) +
                 Environment.NewLine + Loc.Tr("Явно разрешить их включение?"))))
@@ -960,6 +962,8 @@ public sealed partial class MainForm
 
     private async Task CheckBackgroundAsync(bool force)
     {
+        // Plan v3 S6: an active Focus Session pauses OptiBox's own background checks.
+        if (_focusSessionActive) return;
         if (!await _backgroundCheckGate.WaitAsync(0)) return; // never overlap WU/WinGet probes
         try { await CheckBackgroundCoreAsync(force); }
         finally { _backgroundCheckGate.Release(); }

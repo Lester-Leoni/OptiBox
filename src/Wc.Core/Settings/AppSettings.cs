@@ -136,6 +136,8 @@ public sealed class FeatureFlagsSettings
     public bool EnableOptionalFeatures { get; set; }
     /// <summary>W14: sysprep is a disposable-VM-only action; off by default.</summary>
     public bool EnableSysprep { get; set; }
+    /// <summary>Plan v3 S6: Focus Session (power plan + task pause + gentle close). Off by default.</summary>
+    public bool EnableFocusSession { get; set; }
 
     public FeatureFlagsSettings Normalized() => new()
     {
@@ -145,6 +147,7 @@ public sealed class FeatureFlagsSettings
         EnableSecureWipe = EnableSecureWipe,
         EnableOptionalFeatures = EnableOptionalFeatures,
         EnableSysprep = EnableSysprep,
+        EnableFocusSession = EnableFocusSession,
     };
 }
 

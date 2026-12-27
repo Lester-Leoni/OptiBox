@@ -260,6 +260,7 @@ public static class ConfigProfileService
         Add("Флаг: компоненты Windows", a.FeatureFlags.EnableOptionalFeatures, b.FeatureFlags.EnableOptionalFeatures);
         Add("Флаг: CLI", a.FeatureFlags.EnableCli, b.FeatureFlags.EnableCli);
         Add("Флаг: Sysprep (только VM)", a.FeatureFlags.EnableSysprep, b.FeatureFlags.EnableSysprep);
+        Add("Флаг: фокус-сессия", a.FeatureFlags.EnableFocusSession, b.FeatureFlags.EnableFocusSession);
         Add("Виджет: горячая клавиша", a.Widget.Hotkey, b.Widget.Hotkey);
         Add("Виджет: поверх всех окон", a.Widget.TopMost, b.Widget.TopMost);
         Add("Виджет: стиль диаграммы ОЗУ", a.Widget.RamStyle, b.Widget.RamStyle);
