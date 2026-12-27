@@ -1906,7 +1906,9 @@ public sealed partial class MainForm : Form
                 OnUi(() => { RefreshJournalListAsync(); return 0; });
             });
 
-        AddToTlp(tlp, MakeButtonRow(btnRefresh, btnRevertSel, btnRevert), 2);
+        var journalButtons = MakeButtonRow(btnRefresh, btnRevertSel, btnRevert);
+        foreach (var extra in BuildProofJournalButtons()) journalButtons.Controls.Add(extra);
+        AddToTlp(tlp, journalButtons, 2);
         AddToTlp(tlp, _logJournal, 3);
         return page;
     }

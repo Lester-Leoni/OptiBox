@@ -223,7 +223,15 @@ public static class BrokerJobs
     /// <summary>P1-6: journal integrity as the elevated agent sees it. <see cref="State"/>
     /// is a stable token (ok / key-tampered / key-unreadable / sessions-without-key / empty).</summary>
     public sealed record JournalIntegrityDto(string State, bool NeedsRepair, string Detail, int Sessions,
-        string[] QuarantineFolders);
+        string[] QuarantineFolders, SessionMacResult[]? SessionResults = null, string? KeyState = null);
+
+    /// <summary>Plan v3 S5: optional payload for JournalIntegrity. {} / null SessionIds keeps
+    /// legacy behaviour 1:1; a non-empty list (1..64 valid GUID strings) requests per-session HMAC
+    /// verification by the elevated agent's machine key.</summary>
+    public sealed record JournalIntegrityVerifyPayload(string[]? SessionIds = null);
+
+    /// <summary>Per-session result of real HMAC verification (never exposes key material).</summary>
+    public sealed record SessionMacResult(Guid SessionId, bool Exists, bool Authenticated, string Reason);
 
     /// <summary>P1-6: answer of the repair job - what it did, where the evidence went and
     /// the integrity BEFORE and AFTER (the UI shows both).</summary>

@@ -4,6 +4,7 @@ using System.Text.Json;
 using Wc.Core;
 using Wc.Core.Clean;
 using Wc.Core.Elevation;
+using Wc.Core.Journal;
 using Wc.Core.Localization;
 using Wc.Core.Platform;
 using Wc.Core.Settings;
@@ -73,6 +74,7 @@ internal static class CliRunner
                 "drivers" when opts.Positionals.FirstOrDefault() == "inventory" => CmdDriversInventory(),
                 "drivers" => Usage(Loc.Tr("Использование: --cli drivers inventory")),
                 "config" => CmdConfig(settings, opts),
+                "journal" => CmdJournalVerify(opts),
                 "help" or "--help" or "-h" => Help(),
                 _ => Usage(Loc.Tr($"Неизвестная команда: {verb}")),
             };
@@ -106,6 +108,7 @@ internal static class CliRunner
         "  --cli drivers inventory\n" +
         "  --cli config export --out <file.json>\n" +
         "  --cli config import <file.json> [--yes]\n" +
+        "  --cli journal verify --in <file.proof.json> [--expect-sha256 <64hex>]\n" +
         "Exit codes: 0 ok, 1 error, 2 usage/confirmation required, 3 disabled.");
 
     private static int CmdStatus(AppSettings settings)
@@ -415,6 +418,7 @@ internal static class CliRunner
             "scan" => new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "preset", "rules" },
             "clean" or "maintenance" => new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "preset", "rules", "what-if", "yes", "elevate", "permanent" },
             "config" => new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "out", "in", "yes" },
+            "journal" => new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "in", "expect-sha256", "limit" },
             _ => new HashSet<string>(StringComparer.OrdinalIgnoreCase),
         };
         foreach (var (key, value) in o.Values)
@@ -437,8 +441,34 @@ internal static class CliRunner
                 if (action == "export" && o.Positionals.Count != 1) return Loc.Tr("Укажите выходной файл через --out <file.json>.");
                 if (action == "import" && o.Positionals.Count > 2) return Loc.Tr("Лишние позиционные аргументы для config import.");
                 break;
+            case "journal":
+                if (!(o.Positionals.Count == 1 && o.Positionals[0] == "verify")) return Loc.Tr("Поддерживается только подкоманда journal verify.");
+                if (string.IsNullOrWhiteSpace(o.Get("in"))) return Loc.Tr("Укажите файл чека через --in <file.proof.json>.");
+                if (o.Has("expect-sha256") && !ProofReportVerifier.IsHex64(o.Get("expect-sha256")))
+                    return Loc.Tr("--expect-sha256 должен содержать ровно 64 hex-символа.");
+                if (o.Has("limit") && (!int.TryParse(o.Get("limit"), out var lim) || lim is < 1 or > 100))
+                    return Loc.Tr("--limit должен быть целым числом от 1 до 100.");
+                break;
         }
         return null;
+    }
+
+    private static int CmdJournalVerify(Options o)
+    {
+        var res = ProofReportVerifier.VerifyLocal(o.Get("in")!, o.Get("expect-sha256"));
+        var ok = res.StructureValid && res.HashMatches;
+        Write(new
+        {
+            ok,
+            status = ok ? "ok" : "failed",
+            structureValid = res.StructureValid,
+            hashMatches = res.HashMatches,
+            sha256 = res.Sha256Hex,
+            sessionCount = res.SessionCount,
+            itemCount = res.ItemCount,
+            errors = res.Errors,
+        });
+        return ok ? ExitOk : ExitError;
     }
 
     /// <summary>Pure rule selection: explicit --rules resolve exact catalog IDs independently of
@@ -494,7 +524,7 @@ internal static class CliRunner
             string? value = null;
             var eq = name.IndexOf('=');
             if (eq >= 0) { value = name[(eq + 1)..]; name = name[..eq]; }
-            else if (name is "out" or "in" or "preset" or "rules")
+            else if (name is "out" or "in" or "preset" or "rules" or "expect-sha256" or "limit")
             {
                 if (i + 1 >= args.Length) { o.Error = Loc.Tr($"Параметр --{name} требует значения."); return o; }
                 value = args[++i];

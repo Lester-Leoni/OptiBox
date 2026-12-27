@@ -584,7 +584,9 @@ public static class AgentHost
             nameof(WcCapability.SetStartupEntry) => JobSetStartupEntry(Payload<BrokerJobs.SetStartupPayload>(payload)),
             nameof(WcCapability.RestorePoints) => JobListRestorePoints(),
             nameof(WcCapability.DeleteRestorePoint) => JobDeleteRestorePoint(Payload<BrokerJobs.DeleteRestorePointPayload>(payload)),
-            nameof(WcCapability.JournalIntegrity) => JobJournalIntegrity(),
+            nameof(WcCapability.JournalIntegrity) => JobJournalIntegrity(
+                string.IsNullOrWhiteSpace(payload) ? new BrokerJobs.JournalIntegrityVerifyPayload()
+                    : Payload<BrokerJobs.JournalIntegrityVerifyPayload>(payload)),
             nameof(WcCapability.RepairJournal) => JobRepairJournal(),
             nameof(WcCapability.ComponentCleanup) => JobComponentCleanup(),
             nameof(WcCapability.EnableDefenderRealtime) => JobDefenderRealtime(true),
@@ -1080,12 +1082,55 @@ public static class AgentHost
     private static string JournalIndexPath => JournalIndexPathOverride ?? Journal.JournalMac.SessionIndexPath;
     private static string JournalDir => WcPaths.JournalDir(DataRootOverride);
 
-    private static string JobJournalIntegrity()
+    private static string JobJournalIntegrity(BrokerJobs.JournalIntegrityVerifyPayload? payload)
     {
+        // Plan v3 S5: strict GUID validation BEFORE touching disk/key files.
+        var ids = payload?.SessionIds is { Length: > 0 }
+            ? Journal.JournalSessionVerifier.ValidateSessionIds(payload.SessionIds)
+            : [];
+
         var integrity = Journal.JournalRepair.Inspect(JournalKeyPath, JournalDir);
         Trace($"journal integrity: {integrity.State}, sessions {integrity.Sessions}, need repair {integrity.NeedsRepair}");
-        return JsonSerializer.Serialize(ToIntegrityDto(integrity));
+        var dto = ToIntegrityDto(integrity) with { KeyState = KeyStateFor(integrity.State) };
+
+        if (ids.Length > 0)
+        {
+            byte[]? keyBytes = null;
+            Journal.JournalMac? verifier = null;
+            string keyState = dto.KeyState ?? "Display";
+            try
+            {
+                var (key, tampered, exists) = Journal.JournalMac.ReadAndHardenKey(JournalKeyPath, strictOwner: true, harden: false);
+                keyBytes = key;
+                if (tampered) keyState = Journal.JournalMac.MacState.Tampered.ToString();
+                else if (key is { Length: > 0 }) { verifier = Journal.JournalMac.ForKey(key); keyState = verifier.State.ToString(); }
+                else keyState = Journal.JournalMac.MacState.Keyless.ToString();
+            }
+            catch
+            {
+                keyState = Journal.JournalMac.MacState.Keyless.ToString();
+            }
+            try
+            {
+                var results = Journal.JournalSessionVerifier.VerifySessions(JournalDir, verifier, ids);
+                dto = dto with { SessionResults = results, KeyState = keyState };
+            }
+            finally
+            {
+                if (keyBytes is not null) System.Security.Cryptography.CryptographicOperations.ZeroMemory(keyBytes);
+            }
+        }
+
+        return JsonSerializer.Serialize(dto);
     }
+
+    internal static string KeyStateFor(string integrityState) => integrityState switch
+    {
+        "ok" => "Ready",
+        "key-tampered" => "Tampered",
+        "key-unreadable" or "sessions-without-key" or "legacy-unsigned" => "Keyless",
+        _ => "Display",
+    };
 
     private static BrokerJobs.JournalIntegrityDto ToIntegrityDto(Journal.JournalIntegrity i) =>
         new(i.State, i.NeedsRepair, i.Detail, i.Sessions, i.QuarantineFolders);
