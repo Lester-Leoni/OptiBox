@@ -73,6 +73,7 @@ public sealed partial class MainForm
         stack.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         stack.Controls.Add(BuildWindowsUpdateCard());
         stack.Controls.Add(BuildDiskCard());
+        stack.Controls.Add(BuildStorageHealthCard());
         stack.Controls.Add(BuildProcessesCard());
         stack.Controls.Add(BuildCleanupExtrasCard());
         stack.Controls.Add(BuildDriversCard());
