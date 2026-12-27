@@ -94,6 +94,132 @@ public static class LanguagePacks
         }
     }
 
+    public const long MaxPackFileBytes = 2L * 1024 * 1024; // 2 MB
+
+    private static readonly System.Text.Json.JsonSerializerOptions TemplateWrite = new()
+    {
+        WriteIndented = true,
+        PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase,
+    };
+
+    private static readonly System.Text.Json.JsonSerializerOptions TemplateRead = new()
+    {
+        PropertyNameCaseInsensitive = true,
+        PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase,
+        UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow,
+    };
+
+    private static readonly Regex SafePackId = new(@"^[a-z0-9][a-z0-9-]{0,19}$", RegexOptions.CultureInvariant);
+
+    /// <summary>Plan v3 S10: exports a versioned template in the exact LanguagePack JSON schema
+    /// (code, displayName, version, map) with keys = source RU templates and values = current
+    /// English source translations, ready for a human translator. Default id "zz" passes schema.</summary>
+    public static string BuildTranslationTemplate(string sourceLang = "en", string templateId = "zz")
+    {
+        EnsureBuiltIn();
+        var id = (templateId ?? "zz").Trim().ToLowerInvariant();
+        if (!SafePackId.IsMatch(id)) id = "zz";
+        IReadOnlyDictionary<string, string> sourceMap = EnStrings.Map;
+        if (!string.Equals(sourceLang, "en", StringComparison.OrdinalIgnoreCase)
+            && TryGet(sourceLang, out var srcPack) && srcPack.Map.Count > 0)
+            sourceMap = srcPack.Map;
+        var pack = new LanguagePack(id, $"Template ({id})", 1, new Dictionary<string, string>(sourceMap, StringComparer.Ordinal));
+        return System.Text.Json.JsonSerializer.Serialize(pack, TemplateWrite);
+    }
+
+    /// <summary>Pure parser + validator using the exact LanguagePacks.Validate rules (including
+    /// the quarantine README Cyrillic exception used by Register). Does NOT mutate global Registry.</summary>
+    public static bool TryParsePackJson(string? json, out LanguagePack? pack, out IReadOnlyList<string> issues)
+    {
+        pack = null;
+        var list = new List<string>();
+        if (string.IsNullOrWhiteSpace(json))
+        { issues = ["пустой JSON языкового пакета"]; return false; }
+        if (System.Text.Encoding.UTF8.GetByteCount(json) > MaxPackFileBytes)
+        { issues = [$"размер пакета превышает лимит {MaxPackFileBytes} байт (2 МБ)"]; return false; }
+
+        LanguagePack? parsed;
+        try
+        {
+            parsed = System.Text.Json.JsonSerializer.Deserialize<LanguagePack>(json, TemplateRead);
+        }
+        catch (Exception ex) when (ex is System.Text.Json.JsonException or InvalidOperationException or ArgumentException)
+        {
+            issues = ["JSON не соответствует строгой схеме LanguagePack: " + ex.Message];
+            return false;
+        }
+        if (parsed is null) { issues = ["пустой объект пакета"]; return false; }
+
+        pack = parsed;
+        if (!SafePackId.IsMatch(pack.Code))
+            list.Add("код языка должен состоять из 1–20 символов [a-z0-9-] и начинаться с буквы/цифры");
+        var allowed = Wc.Core.Journal.JournalRepair.ReadmeName;
+        list.AddRange(Validate(pack, value => value.Contains(allowed, StringComparison.Ordinal)));
+        issues = list.Take(200).ToArray();
+        return issues.Count == 0;
+    }
+
+    /// <summary>Additional pure install rules (built-in "en" cannot be replaced; code syntax) —
+    /// usable in tests without calling the mutating Register method.</summary>
+    public static IReadOnlyList<string> ValidatePackForInstall(LanguagePack pack)
+    {
+        var issues = new List<string>();
+        if (!SafePackId.IsMatch(pack.Code)) issues.Add("некорректный код языка");
+        if (string.Equals(pack.Code, "en", StringComparison.OrdinalIgnoreCase))
+            issues.Add("встроенный английский пакет ('en') нельзя заменить пользовательским файлом");
+        issues.AddRange(Validate(pack, value => value.Contains(Wc.Core.Journal.JournalRepair.ReadmeName, StringComparison.Ordinal)));
+        return issues;
+    }
+
+    public static bool TryLoadPackFile(string path, out LanguagePack? pack, out IReadOnlyList<string> issues)
+    {
+        pack = null;
+        if (string.IsNullOrWhiteSpace(path) || !Path.IsPathFullyQualified(path))
+        { issues = ["укажите абсолютный путь к файлу языкового пакета"]; return false; }
+        try
+        {
+            if (!File.Exists(path)) { issues = ["файл языкового пакета не найден"]; return false; }
+            if (Platform.SafeFileOps.IsReparsePoint(path)) { issues = ["файл языкового пакета является ссылкой (reparse point)"]; return false; }
+            var len = new FileInfo(path).Length;
+            if (len <= 0 || len > MaxPackFileBytes)
+            { issues = [$"размер файла пакета должен быть от 1 байта до {MaxPackFileBytes} байт (2 МБ)"]; return false; }
+
+            string json;
+            using (var fs = Platform.SafeFileOps.OpenLocalRead(path))
+            using (var ms = new System.IO.MemoryStream())
+            {
+                fs.CopyTo(ms);
+                if (ms.Length > MaxPackFileBytes) { issues = ["файл языкового пакета превышает 2 МБ"]; return false; }
+                json = System.Text.Encoding.UTF8.GetString(ms.ToArray());
+            }
+            if (!TryParsePackJson(json, out var parsed, out var parseIssues)) { issues = parseIssues; return false; }
+            var installIssues = ValidatePackForInstall(parsed!);
+            pack = parsed;
+            if (installIssues.Count > 0) { issues = installIssues; return false; }
+            issues = [];
+            return true;
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            issues = ["не удалось прочитать файл языкового пакета: " + ex.Message];
+            return false;
+        }
+    }
+
+    /// <summary>Coverage preview: how many of the current built-in source strings have a non-empty
+    /// translation in this pack. Pure — never switches Loc.Language.</summary>
+    public static (int CoveredKeys, int TotalSourceKeys, int MissingKeyCount) CoverageOf(LanguagePack pack)
+    {
+        var total = 0;
+        var covered = 0;
+        foreach (var key in EnStrings.Map.Keys)
+        {
+            total++;
+            if (pack.Map.TryGetValue(key, out var value) && !string.IsNullOrWhiteSpace(value)) covered++;
+        }
+        return (covered, total, total - covered);
+    }
+
     /// <summary>Validates every pair of a pack: non-empty value, identical placeholder slots
     /// (index + format), and no Cyrillic in a non-Russian pack unless explicitly allowed.</summary>
     public static IReadOnlyList<string> Validate(LanguagePack pack, Func<string, bool>? allowCyrillic = null)

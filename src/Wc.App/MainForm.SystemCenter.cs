@@ -433,7 +433,9 @@ public sealed partial class MainForm
         body.Controls.Add(MakeButtonRow(btnCleanMgr, btnThumb, btnStore, btnLeftovers));
         var btnDiskMap = SysButton(Loc.Tr("Карта папок (диаграмма)…"), false, WcIconKind.Disk);
         btnDiskMap.Click += (_, _) => { using var map = new DiskMapDialog(_settings.Exclusions); map.ShowDialog(this); };
-        body.Controls.Add(MakeButtonRow(btnLeftoverClean, btnDiskMap));
+        var btnCloudFoot = SysButton(Loc.Tr("Облачный след места…"), false, WcIconKind.Apps);
+        btnCloudFoot.Click += (_, _) => { using var cloud = new CloudFootprintDialog(); cloud.ShowDialog(this); };
+        body.Controls.Add(MakeButtonRow(btnLeftoverClean, btnDiskMap, btnCloudFoot));
         return card;
     }
 

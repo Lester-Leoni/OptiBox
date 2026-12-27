@@ -2225,6 +2225,7 @@ public sealed partial class MainForm : Form
             Margin = new Padding(8, 6, 0, 6),
         }, 0, 0), 2, 1);
         prefsStack.Controls.Add(picksGrid);
+        prefsStack.Controls.Add(BuildLanguagePackToolRow());
 
         var binSec = BinarySecurity.DescribeBinarySecurity(Environment.ProcessPath);
         prefsStack.Controls.Add(new Label
