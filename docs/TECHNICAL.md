@@ -9,22 +9,22 @@
 
 - **Платформа:** Windows 10 (2004 / build `19041`+) и Windows 11, `win-x64`.
 - **Рантайм:** .NET 10 (`global.json`: SDK `10.0.404`, `rollForward: latestPatch`).
-  - `src/Wc.Core` (`94` `.cs` файла) — ядро логики и безопасности (`net10.0-windows10.0.19041.0`).
+  - `src/Wc.Core` (`132` `.cs` файлов) — ядро логики и безопасности (`net10.0-windows10.0.19041.0`).
   - `src/Wc.Agent` (`1` `.cs` файл) — dev/test-хост для запуска `AgentHost` (`net10.0-windows10.0.19041.0`).
-   - `src/Wc.App` (`50` `.cs` файлов: `47` в корне + `3` в `Cli/`) — WinForms UI (`OptiBox.exe`, `net10.0-windows10.0.26100.0`, `PerMonitorV2`, single-file EXE).
-   - `tests/Wc.Tests` (`71` `.cs` файл) — xUnit-набор (`1162` теста: `1152` обычных + `10` `[LiveFact]` opt-in; на хосте с заблокированным sandbox `reg.exe` этот 1 тест проверяется на VM/вне sandbox, в sandbox локально `1151` passed / `1` blocked / `10` skip).
+   - `src/Wc.App` (`51` `.cs` файл: `48` в корне + `3` в `Cli/`) — WinForms UI (`OptiBox.exe`, `net10.0-windows10.0.26100.0`, `PerMonitorV2`, single-file EXE).
+   - `tests/Wc.Tests` (`72` `.cs` файла) — xUnit-набор (`1184` теста: `1174` обычных + `10` `[LiveFact]` opt-in; на хосте с заблокированным sandbox `reg.exe` этот 1 тест проверяется на VM/вне sandbox).
 - **Единый бинарник:** публикуется только `OptiBox.exe` (`app.manifest` → `asInvoker`). При необходимости повышенных прав UI запускает собственный образ с флагом `--agent` через UAC (`Broker` → `AgentHost`).
 
 ```mermaid
 flowchart LR
     UI["OptiBox.exe (UI, asInvoker)"] -->|"Named Pipe + ParentSecret + SHA-256"| Agent["OptiBox.exe --agent (Elevated)"]
-    Agent --> Policy["WcCapabilityPolicy (41 ops)"]
+    Agent --> Policy["WcCapabilityPolicy (45 ops)"]
     Policy --> Prim["Primitives (Registry / Service / Task / AppX)"]
     Policy --> Clean["CleanEngine + SafeDeleter + WindowsRecycler"]
     Policy --> Tools["DNS / Hosts / USB Eject / WSL Update / DISM"]
     Prim --> Journal["RevertJournal (DPAPI + HMAC-SHA256)"]
     Clean --> Audit["Write-Ahead Audit (deletion-audit.jsonl)"]
-    Catalog["Embedded catalog/*.json (210 rule entries in 5 catalogs)"] --> UI
+    Catalog["Embedded catalog/*.json (240 rule entries in 5 catalogs)"] --> UI
     Catalog --> Agent
 ```
 
@@ -42,7 +42,7 @@ flowchart LR
    - Проверка SHA-256 JSON-пакета заданий до десериализации.
    - В production-режиме (`CallerBindingRequired() == true`) legacy-режим `--session` отклоняется (код `2` после проверки `CallerIsLegitUi`, которая возвращает `5` для чужого процесса).
 4. **Контекст пользователя:** `Platform/UserContext.cs` перенаправляет операции над `HKCU` и профилем на вызывающего пользователя, если UAC выполнен под другой учётной записью администратора.
-5. **Закрытый контракт `WcCapability` (`27` операций):**
+5. **Закрытый контракт `WcCapability` (`45` операций, историческое ядро ниже — 27; полный список в `Broker.cs` и `--cli contract`):**
 
 | Категория | Возможности | При битом ключе журнала |
 |---|---|---|
@@ -116,7 +116,7 @@ flowchart LR
 
 Файлы: `catalog/*.json`, `catalog/i18n/en.json`, `catalog/SCHEMA.md`, `src/Wc.Core/Catalog/*`, `src/Wc.Core/Localization/*`.
 
-- **Текущий состав:** `210` записей правил в **5** rule-каталогах (`privacy.json`: `61`, `cleaning.json`: `81`, `apps.json`: `32` + `40` `protectedPackages`, `apps-install.json`: `18`, `apps-oem.json`: `18`) + `i18n/en.json` (`174` перевода заголовков и `13` групп основных каталогов). Build-гейт `--validate-catalogs` выводит `6 file(s), 210 entries` (5 rule-файлов + `en.json`).
+- **Текущий состав:** `240` записей правил в **5** rule-каталогах (`privacy.json`: `61`, `cleaning.json`: `81`, `apps.json`: `32` + `40` `protectedPackages`, `apps-install.json`: `48`, `apps-oem.json`: `18`) + `i18n/en.json` (`174` перевода заголовков и `13` групп основных каталогов). Build-гейт `--validate-catalogs` выводит `6 file(s), 240 entries` (5 rule-файлов + `en.json`).
 - **Инварианты:**
   - `defaultSelected: false` для всех `174` записей трёх основных каталогов (`privacy`/`cleaning`/`apps`); закрытые списки `apps-install`/`apps-oem` имеют собственную схему без предвыбора.
   - Строгая десериализация `CatalogJson.Strict` (`UnmappedMemberHandling = Disallow`, запрет комментариев и висячих запятых), включая `InstallCatalogStore` и `OemCatalogStore`.
@@ -202,3 +202,24 @@ dotnet test .\tests\Wc.Tests\Wc.Tests.csproj -c Release --nologo --filter "Catal
 - **Система/сеть:** `FolderRelocationService.Relocate(..., moveFiles)`; capability `ReadOptionalFeatures` (ReadOnly); `WallpaperService` + `WallpaperRevertStep` (op type `wallpaper` в `ApplyEngine.CreateRevertStep`); `UacInfoService` (только чтение); 2 твика времени/даты; 3-й verb контекстного меню (`*\shell`); `NetworkDiagnosticsService.RenewDhcp`; `HardwareHealthSnapshot.DiskActivity`.
 - **OEM/Sysprep:** `ProvisioningService.IsVirtualMachine/RunSysprepAudit/InstalledOemPackages`, проверка `SignatureKind=Store` в `RemoveAllUsers`; capability `RunSysprep` (Irreversible, только VM).
 - **Локализация:** `Localization/LanguagePack.cs` (`LanguagePacks` — реестр версионируемых пакетов, `Validate`, built-in `en` из `EnStrings`), `Loc.TranslateFor/Translate` сначала смотрят в пакет, затем в `EnStrings`.
+
+---
+
+## Исправления комплексного аудита (`C-1..C-4`, `M-1..M-10`, `L-1..L-14`) и Feature Pack (`F1–F17`)
+
+- **Закрытые дефекты аудита (подробный список в [AGENTS.md](../AGENTS.md) §6):**
+  - `C-1` — корректные свойства WUA COM (`GetUpdateResult`, `toInstall.Item(i).Title`, `installResult.RebootRequired`) в `WindowsUpdateCenterService.cs`.
+  - `C-2` — защита от вложенных путей `IsNestedPath`, `SafeFileOps.EnsureSafeDirectory` и честные ошибки `MoveContents` в `UserEnvironmentServices.cs`.
+  - `C-3` — устранение TOCTOU при `ExportDrivers` (admin-only staging → `pnputil` → HMAC-манифест → публикация `CopyFileNoFollow`).
+  - `C-4` — PS 5.1 совместимый `Format-QuotedArgs` + `$psi.Arguments` в `tools/VmAcceptance/Invoke-OptiBoxVmChecks.ps1`.
+  - `M-1..M-10` — TTL-кэш подписей + `Stopwatch` + строгий regex Microsoft (`ProcessSampler`), `try/catch` в `ComputeBatchDeadline`, атомарный `DispatchUnlessCancelled` и возврат `bool` из `SendFrame`, лимитированное чтение `ReadAllBytesNoFollowLimited`/`ReadAllTextNoFollowLimited` (`SafeFileOps` + 10 потребителей), корректная проверка частичных ошибок (`IsSuccessfulChange`/`!IsError`), честные сообщения `wipe-audit.jsonl`/`TimedOut`/`Cancelled`, `-MaxEvents 201` и `dumpAccessible` (`ReliabilitySummaryService`), `O(F*depth)` `ComputeDiff` + `MaxDirsPerSnapshot` (`InstallSnapshotService`), строгие CLI-проверки (`CliRunner`), чтение только `UserSyncRoots` (`CloudFootprintService`).
+  - `L-1..L-14` — `EnsureSafeDirectory` в `WslService`/`Journal`/`JournalMac`/`WcPaths`/`MainForm`, изоляция `BeforeContent`/`AfterContent` в `HostsService`, `FixedTimeEquals` в `CliConfirmationService`, верхняя граница `TryReadLong` в `StorageHealthService`, обнуление ключей в `ScanPlanCrypto`, полный путь `System32\taskmgr.exe`, перенос `StorageVolume.ReadLocal()` в `Task.Run`, `Dispose` `_backgroundCheckGate`, `IsProtectedStartupTaskPath` и расширение LOLBIN-списка в `FocusSessionService`, предупреждение при сбое `Get-ScheduledTask` в `install.ps1`.
+  - Регрессионные тесты: `tests/Wc.Tests/AuditFixClosureTests.cs` (`+10` кейсов); EN-пары: `Localization/EnPlanV3.cs` (`+16`).
+- **Feature Pack `F1–F17` (аддитивное расширение без изменения существующей логики; `WcCapability` = `45`):**
+  - `Systems/PrivacyPreviewAndHardeningServices.cs`: `F1` `PrivacyChangePreview`, `F12` `OsHardeningProbe`, `F16` `UnattendGenerator`, `F17` `FirewallAuditService`.
+  - `Clean/BrowserHygieneAndShortcuts.cs`: `F2` `BrowserExtensionsService`, `F3` `BrowserDatabaseVacuumService` (`winsqlite3.dll`, только закрытые браузеры), `F4` `CleanExtensionFilter`, `F6` `BrokenShortcutFinder`.
+  - `Systems/DiskInsightsAndBootServices.cs`: `F5` `DiskInsightService`, `F8` `BootPerformanceService` (Event 100), `F13` `CacheThresholdEvaluator` (`AppSettings.CacheAlertThresholdMb`/`LastCacheAlertUtc`), `F15` `OneDriveStatusService`.
+  - `Status/AppSleepAndWindowServices.cs`: `F9` `AppSleepService`, `F10` `ShellExtensionService`, `F11` `ProcessTuningService` (EcoQoS/Priority), `F14` `WindowInspectorService`.
+  - `Catalog/WingetBundleService.cs`: `F7` строгий экспорт/импорт бандла WinGet; `catalog/apps-install.json` расширен с `18` до `48` записей (VC++ 2015–2022, .NET 8/10 Desktop, WebView2 и др.).
+  - UI `src/Wc.App/MainForm.FeaturePack.cs` (в `MainForm.SystemCenter.cs`) — 11 кнопок (`F2`, `F3`, `F5`, `F6`, `F7` экспорт, `F8`, `F10`, `F12`/`F17`, `F14`, `F15`, `F16`). Модули `F1`, `F4`, `F9`, `F11`, `F13`, `F7` импорт/pin готовы в `Wc.Core` и покрыты тестами (`FeaturePackTests.cs`, `+12`), ожидают подключения в UI-редизайне. EN-пары: `Localization/EnFeaturePack.cs`.
+- **Итог последнего полного офлайн-прогона (`.\build.ps1 -SkipPublish`, `release-c6d9435ed48d453dad39376ab03c1cbd.trx`):** сборка Release `0/0`; каталоги `6 file(s), 240 entries, errors 0, warnings 0`; статика `54/54`; тесты **`1184`** всего (`1174` passed, `10` skipped `[LiveFact]`, `0` failed). Живая приёмка `VM-1..VM-15` ожидает одноразовой Windows VM.
