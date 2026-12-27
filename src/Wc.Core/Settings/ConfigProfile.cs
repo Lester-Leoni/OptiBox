@@ -152,7 +152,7 @@ public static class ConfigProfileService
                 return new ConfigProfilePreview(false, Loc.Tr($"Файл профиля больше {MaxProfileBytes / 1024} КБ."), path, null, []);
             if (SafeFileOps.IsReparsePoint(path))
                 return new ConfigProfilePreview(false, Loc.Tr("Файл профиля является ссылкой — отклонено."), path, null, []);
-            var text = File.ReadAllText(path, Encoding.UTF8);
+            var text = SafeFileOps.ReadAllTextNoFollowLimited(path, MaxProfileBytes, Encoding.UTF8);
             ConfigProfileDocument? doc;
             try
             {

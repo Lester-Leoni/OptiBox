@@ -112,13 +112,22 @@ internal sealed class BrokerLiveSession
         lock (_gate) _progress = state;
     }
 
+    private bool _dispatched;
+
     internal bool DispatchUnlessCancelled(Action send)
     {
-        // The successful decision commits dispatch. Once committed, a later cancel is
-        // sent as a distinct frame and cannot promise the first job did not start.
-        if (CancelRequested) return false;
-        send();
-        return true;
+        lock (_gate)
+        {
+            if (_cancelRequested) return false;
+            _dispatched = true;
+            send();
+            return true;
+        }
+    }
+
+    public bool Dispatched
+    {
+        get { lock (_gate) return _dispatched; }
     }
 
     public void AttachCancelHandler(Action handler)

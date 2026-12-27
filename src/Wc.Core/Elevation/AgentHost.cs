@@ -650,10 +650,12 @@ public static class AgentHost
             if (capability == nameof(WcCapability.CleanExecute))
             {
                 var dto = JsonSerializer.Deserialize<BrokerJobs.CleanExecuteResultDto>(resultJson, BrokerJson.Options);
-                return dto is not null
-                    ? (dto.Failed == 0 && !dto.TimedOut && dto.AuditWriteFailures == 0 && dto.AuditSkipped == 0,
-                       dto.Failed > 0 ? Loc.Tr($"ошибок удаления файлов: {dto.Failed}") : null)
-                    : (false, Loc.Tr("пустой ответ очистки"));
+                if (dto is null) return (false, Loc.Tr("пустой ответ очистки"));
+                if (dto.Failed > 0) return (false, Loc.Tr($"ошибок удаления файлов: {dto.Failed}"));
+                if (dto.TimedOut) return (false, Loc.Tr("очистка остановлена по таймауту агента; частичные результаты сохранены"));
+                if (dto.AuditWriteFailures > 0 || dto.AuditSkipped > 0)
+                    return (false, Loc.Tr($"нарушена запись аудита очистки (ошибок записи: {dto.AuditWriteFailures}, пропущено: {dto.AuditSkipped})"));
+                return (true, null);
             }
             if (capability == nameof(WcCapability.InstallWindowsUpdates))
             {
@@ -663,7 +665,10 @@ public static class AgentHost
             if (capability == nameof(WcCapability.SecureWipe))
             {
                 var dto = JsonSerializer.Deserialize<Clean.WipeReceipt>(resultJson, BrokerJson.Options);
-                return dto is not null ? (dto.Failed == 0 && !dto.Cancelled, Loc.Tr($"ошибок затирания: {dto.Failed}")) : (false, Loc.Tr("пустой ответ затирания"));
+                if (dto is null) return (false, Loc.Tr("пустой ответ затирания"));
+                if (dto.Failed > 0) return (false, Loc.Tr($"ошибок затирания: {dto.Failed}"));
+                if (dto.Cancelled) return (false, Loc.Tr("затирание отменено пользователем"));
+                return (true, null);
             }
             return (true, null);
         }
@@ -704,18 +709,22 @@ public static class AgentHost
                     budget += TimeSpan.FromMinutes(10 * extraPackages);
                     break;
                 case nameof(WcCapability.CleanExecute):
-                    if (Payload<BrokerJobs.CleanExecutePayload>(job.Payload ?? "{}").Mode == "Permanent")
+                    try
                     {
-                        budget += TimeSpan.FromSeconds(HelperBudgetSeconds);
-                        var expected = Payload<BrokerJobs.CleanExecutePayload>(job.Payload ?? "{}").ExpectedItemCount;
-                        if (expected > 0)
+                        var ce = Payload<BrokerJobs.CleanExecutePayload>(job.Payload ?? "{}");
+                        if (ce.Mode == "Permanent")
                         {
-                            // Conservative 100 files/s floor, capped at one extra hour. A caller
-                            // that does not send the count keeps the old 240 s helper budget.
-                            var seconds = Math.Min(3600, (expected + 99) / 100);
-                            budget += TimeSpan.FromSeconds(seconds);
+                            budget += TimeSpan.FromSeconds(HelperBudgetSeconds);
+                            if (ce.ExpectedItemCount > 0)
+                            {
+                                // Conservative 100 files/s floor, capped at one extra hour. A caller
+                                // that does not send the count keeps the old 240 s helper budget.
+                                var seconds = Math.Min(3600, (ce.ExpectedItemCount + 99) / 100);
+                                budget += TimeSpan.FromSeconds(seconds);
+                            }
                         }
                     }
+                    catch { /* malformed payload: keep the minimum budget; the job will report the error */ }
                     break;
                 case nameof(WcCapability.InstallDriverUpdates):
                     budget += TimeSpan.FromMinutes(15);
@@ -1232,7 +1241,10 @@ public static class AgentHost
             RedirectStandardOutput = true,
             RedirectStandardError = true,
         };
-        using var proc = Process.Start(psi)!;
+        using var proc = Process.Start(psi);
+        if (proc is null)
+            return JsonSerializer.Serialize(new BrokerJobs.SimpleResultDto(false,
+                Loc.Tr("Не удалось запустить DISM.")));
         var outTask = proc.StandardOutput.ReadToEndAsync();
         var errTask = proc.StandardError.ReadToEndAsync();
         var timer = Stopwatch.StartNew();
@@ -1246,8 +1258,12 @@ public static class AgentHost
                 ReportStep(Loc.Tr("DISM завершает начатый этап; следующие задания отменены."), 0, 1);
             }
             if (timer.Elapsed >= TimeSpan.FromMinutes(4))
+            {
+                _ = outTask.ContinueWith(static t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+                _ = errTask.ContinueWith(static t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
                 return JsonSerializer.Serialize(new BrokerJobs.SimpleResultDto(false,
                     Loc.Tr("Итог DISM не подтверждён: Windows может ещё выполнять очистку. Не запускайте её повторно.")));
+            }
         }
         try { Task.WaitAll([outTask, errTask], 2000); } catch { }
         ReportStep(Loc.Tr("сжатие хранилища WinSxS (DISM)"), 1, 1);
@@ -1320,7 +1336,7 @@ public static class AgentHost
             throw new InvalidOperationException($"Unsupported hosts action: {p.Action}");
         var req = new Wc.Core.Network.HostsActionRequest(kind, p.Ip, p.Hostname, p.LineNumber);
         var change = Wc.Core.Network.HostsService.Apply(new LazySessionSink(), req);
-        var ok = change.Kind is Wc.Core.Changes.ChangeKind.Change or Wc.Core.Changes.ChangeKind.Skip;
+        var ok = IsSuccessfulChange(change);
         return JsonSerializer.Serialize(new BrokerJobs.SimpleResultDto(ok, change.Detail));
     }
 
@@ -1333,7 +1349,7 @@ public static class AgentHost
         var change = new TaskManager(new LazySessionSink()).SetState(cs, p.TaskPath, p.Enable);
         if (change.Kind == Wc.Core.Changes.ChangeKind.Refused)
             throw new InvalidOperationException(Loc.Tr($"отказано: {change.Detail}"));
-        var ok = change.Kind is Wc.Core.Changes.ChangeKind.Change or Wc.Core.Changes.ChangeKind.Skip;
+        var ok = IsSuccessfulChange(change);
         return JsonSerializer.Serialize(new BrokerJobs.SimpleResultDto(ok,
             Loc.Tr($"{p.TaskPath}: {(p.Enable ? Loc.Tr("включено") : Loc.Tr("отключено"))} ({change.Detail})")));
     }
@@ -1398,12 +1414,19 @@ public static class AgentHost
             Platform.SafeFileOps.EnsureSafeDirectory(target);
             if (Platform.SafeFileOps.IsReparsePoint(target))
                 throw new InvalidOperationException(Loc.Tr("Папка экспорта не должна быть ссылкой."));
-            var export = Platform.ProcessProbe.RunWithExit(pnputil, ["/export-driver", "*", target], 300_000, BatchProcessToken);
-            if (export is not { ExitCode: 0 })
-                return JsonSerializer.Serialize(new BrokerJobs.SimpleResultDto(false, Loc.Tr("pnputil не завершил экспорт драйверов.")));
-            var signed = Systems.DriverBackupGuard.TryCreateManifest(target, out var manifestDetail);
-            return JsonSerializer.Serialize(new BrokerJobs.SimpleResultDto(signed,
-                signed ? Loc.Tr($"Драйверы экспортированы в защищённый манифестом бэкап: {target}. {manifestDetail}") : manifestDetail));
+            // Export into an isolated admin-only stage FIRST so no unprivileged process can plant
+            // files between pnputil completing and HMAC manifest signing (CWE-367).
+            var exportStage = Systems.DriverBackupGuard.CreateExportStage();
+            try
+            {
+                var export = Platform.ProcessProbe.RunWithExit(pnputil, ["/export-driver", "*", exportStage], 300_000, BatchProcessToken);
+                if (export is not { ExitCode: 0 })
+                    return JsonSerializer.Serialize(new BrokerJobs.SimpleResultDto(false, Loc.Tr("pnputil не завершил экспорт драйверов.")));
+                var signed = Systems.DriverBackupGuard.TryPublishStagedExport(exportStage, target, out var manifestDetail);
+                return JsonSerializer.Serialize(new BrokerJobs.SimpleResultDto(signed,
+                    signed ? Loc.Tr($"Драйверы экспортированы в защищённый манифестом бэкап: {target}. {manifestDetail}") : manifestDetail));
+            }
+            finally { Systems.DriverBackupGuard.CleanupStage(exportStage); }
         }
 
         if (capability == nameof(WcCapability.RestoreDriverPackage))
@@ -1546,7 +1569,7 @@ public static class AgentHost
         var cs = new Wc.Core.Changes.ChangeSet();
         var change = new ServiceManager(new LazySessionSink()).SetStartup(cs, p.Name, target,
             stopIfRunning: target == ServiceStartType.Disabled);
-        var ok = change.Kind is Wc.Core.Changes.ChangeKind.Change or Wc.Core.Changes.ChangeKind.Skip;
+        var ok = IsSuccessfulChange(change);
         return JsonSerializer.Serialize(new BrokerJobs.SimpleResultDto(ok, Loc.Tr($"{p.Name}: {change.Detail}")));
     }
 
@@ -1677,7 +1700,7 @@ public static class AgentHost
         try
         {
             var mac = ScanMac();
-            var bytes = File.ReadAllBytes(path);
+            var bytes = Platform.SafeFileOps.ReadAllBytesNoFollowLimited(path, 128L * 1024 * 1024);
             var targetSid = TargetUserSid();
             var scan = ScanPlanCrypto.Decrypt(bytes, mac, sessionId, targetSid, out tamperReason);
             if (scan is null) return null;
@@ -1840,7 +1863,7 @@ public static class AgentHost
     private static string JobConfigureWindowsUpdate(BrokerJobs.ConfigureWindowsUpdatePayload p)
     {
         var change = Systems.WindowsUpdateCenterService.Configure(new LazySessionSink(), p.Mode, p.StartHour, p.EndHour, p.Days);
-        var ok = change.Kind is Wc.Core.Changes.ChangeKind.Change or Wc.Core.Changes.ChangeKind.Skip;
+        var ok = IsSuccessfulChange(change);
         return JsonSerializer.Serialize(new BrokerJobs.SimpleResultDto(ok, change.Detail));
     }
 
@@ -1871,7 +1894,7 @@ public static class AgentHost
         // W9: irreversible action - leave a local audit record (counts only, no file paths)
         try
         {
-            var auditDir = WcPaths.AuditDir();
+            var auditDir = WcPaths.AuditDir(DataRootOverride);
             Platform.SafeFileOps.EnsureSafeDirectory(auditDir);
             Platform.SafeFileOps.AppendLineRotated(Path.Combine(auditDir, "wipe-audit.jsonl"),
                 JsonSerializer.Serialize(new { utc = DateTime.UtcNow, receipt.Wiped, receipt.Failed, receipt.Bytes, receipt.Cancelled }),
@@ -1890,7 +1913,7 @@ public static class AgentHost
         var rootOnly = (Path.GetPathRoot(full) ?? "").TrimEnd('\\');
         var trimmed = full.TrimEnd('\\');
         if (!string.Equals(trimmed, rootOnly, StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException(Loc.Tr("Затирание свободного места доступно только для корня локального диска (например, C:////)."));
+            throw new InvalidOperationException(Loc.Tr("Затирание свободного места доступно только для корня локального диска (например, C:\\)."));
         DriveInfo drive;
         try { drive = new DriveInfo(trimmed + "\\"); }
         catch (ArgumentException) { throw new InvalidOperationException(Loc.Tr("Диск недоступен.")); }
@@ -1912,7 +1935,7 @@ public static class AgentHost
             [new Wc.Core.Clean.WipeOutcome(trimmed + "\\", succeeded, detail)], wasCancelled);
         try
         {
-            var auditDir = WcPaths.AuditDir();
+            var auditDir = WcPaths.AuditDir(DataRootOverride);
             Platform.SafeFileOps.EnsureSafeDirectory(auditDir);
             Platform.SafeFileOps.AppendLineRotated(Path.Combine(auditDir, "wipe-audit.jsonl"),
                 JsonSerializer.Serialize(new { utc = DateTime.UtcNow, receipt.Wiped, receipt.Failed, receipt.Bytes, receipt.Cancelled, kind = "freespace" }),
@@ -1937,14 +1960,14 @@ public static class AgentHost
     {
         var exe = Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "OptiBox.exe");
         var change = Systems.ContextMenuService.SetVerb(new LazySessionSink(), exe, p.VerbId, p.Enable);
-        var ok = change.Kind is Wc.Core.Changes.ChangeKind.Change or Wc.Core.Changes.ChangeKind.Skip;
+        var ok = IsSuccessfulChange(change);
         return JsonSerializer.Serialize(new BrokerJobs.SimpleResultDto(ok, change.Detail));
     }
 
     private static string JobSetUserPath(BrokerJobs.UserPathPayload p)
     {
         var change = Systems.UserPathService.Write(new LazySessionSink(), p.Entries ?? []);
-        var ok = change.Kind is Wc.Core.Changes.ChangeKind.Change or Wc.Core.Changes.ChangeKind.Skip;
+        var ok = IsSuccessfulChange(change);
         return JsonSerializer.Serialize(new BrokerJobs.SimpleResultDto(ok, change.Detail));
     }
 

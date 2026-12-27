@@ -201,8 +201,12 @@ public static class FolderRelocationService
         var before = readPath(def.Guid);
         if (before is null)
             throw new InvalidOperationException(Loc.Tr("Не удалось прочитать текущий путь папки."));
-        if (string.Equals(Path.TrimEndingDirectorySeparator(before), fullTarget, StringComparison.OrdinalIgnoreCase))
+        var fullBefore = Path.TrimEndingDirectorySeparator(Path.GetFullPath(before));
+        if (string.Equals(fullBefore, fullTarget, StringComparison.OrdinalIgnoreCase))
             return new Change(ChangeKind.Skip, $"knownfolder:{def.Id}", Loc.Tr("Папка уже расположена по этому пути."), null);
+        if (IsNestedPath(fullBefore, fullTarget))
+            return new Change(ChangeKind.Refused, $"knownfolder:{def.Id}",
+                Loc.Tr("Целевая папка не может быть вложена в исходную папку (или содержать её)."), null, isError: true);
 
         try { SafeFileOps.EnsureSafeDirectory(fullTarget); }
         catch (Exception ex) { throw new InvalidOperationException(Loc.Tr($"Не удалось подготовить целевую папку: {ex.Message}")); }
@@ -233,10 +237,11 @@ public static class FolderRelocationService
 
         var movedEntries = new List<KnownFolderMovedEntry>();
         var moveResult = (MovedFiles: 0, Failed: 0, Skipped: 0, LimitReached: false);
+        string? moveError = null;
         if (moveFiles && Directory.Exists(before) && !SafeFileOps.IsReparsePoint(before))
         {
             try { moveResult = MoveContents(before, fullTarget, movedEntries); }
-            catch { moveResult = (movedEntries.Count, 1, 0, false); }
+            catch (Exception ex) { moveError = ex.Message; moveResult = (movedEntries.Count, 1, 0, false); }
         }
         afterData = afterData with { Moved = movedEntries.Count > 0 ? movedEntries.ToArray() : null };
         if (entryId is not null) journal?.Complete(entryId, JsonSerializer.Serialize(afterData), "Applied");
@@ -244,10 +249,19 @@ public static class FolderRelocationService
             ? Loc.Tr(" Файлы не переносились (изменён только путь).")
             : Loc.Tr($" Перенесено файлов: {moveResult.MovedFiles}, не перенесено: {moveResult.Failed + moveResult.Skipped}") +
               (moveResult.LimitReached ? Loc.Tr(" (достигнут лимит автоматического переноса — остаток остался на месте).") : ".") +
+              (moveError is not null ? " " + Loc.Tr($"Ошибка переноса: {moveError}") : "") +
               Loc.Tr(" Откат через журнал вернёт перенесённые файлы и прежний путь.");
         return new Change(ChangeKind.Change, $"knownfolder:{def.Id}",
             Loc.Tr($"Папка «{Loc.Tr(def.Title)}» теперь: {fullTarget}.") + moveNote,
             new KnownFolderRevertStep(beforeData, afterData), isError: moveResult.Failed > 0);
+    }
+
+    internal static bool IsNestedPath(string pathA, string pathB)
+    {
+        var a = Path.TrimEndingDirectorySeparator(Path.GetFullPath(pathA));
+        var b = Path.TrimEndingDirectorySeparator(Path.GetFullPath(pathB));
+        return b.StartsWith(a + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
+            || a.StartsWith(b + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
     }
 
     internal const int MaxTrackedMovedFiles = 50_000;
@@ -269,7 +283,7 @@ public static class FolderRelocationService
         if (SafeFileOps.IsReparsePoint(src) || SafeFileOps.IsReparsePoint(dst)) { skipped++; return; }
         if (!Directory.Exists(dst))
         {
-            try { Directory.CreateDirectory(dst); }
+            try { SafeFileOps.EnsureSafeDirectory(dst); }
             catch { failed++; return; }
         }
         string[] entries;

@@ -28,15 +28,17 @@ public sealed class FocusSessionManifest
     {
         reason = "";
         if (SchemaVersion != 1) { reason = "SchemaVersion != 1"; return false; }
+        if (SessionId == Guid.Empty) { reason = "пустой SessionId манифеста"; return false; }
         if (!Guid.TryParse(PreviousPowerPlanGuid, out _) || !Guid.TryParse(AppliedPowerPlanGuid, out _))
         { reason = "некорректный GUID плана питания"; return false; }
         if (DisabledTaskPaths is null || DisabledTaskPaths.Count > 10 || SkippedAlreadyDisabledTaskPaths is null || SkippedAlreadyDisabledTaskPaths.Count > 10)
         { reason = "слишком много задач в манифесте (лимит 10)"; return false; }
         foreach (var p in DisabledTaskPaths.Concat(SkippedAlreadyDisabledTaskPaths))
         {
-            if (string.IsNullOrWhiteSpace(p) || p.Length > 512 || !p.StartsWith('\\') || p.Contains("..", StringComparison.Ordinal) || !p.EndsWith('\\') && p.Length < 2)
+            if (string.IsNullOrWhiteSpace(p) || p.Length > 512 || !p.StartsWith('\\') || p.Contains("..", StringComparison.Ordinal))
             { reason = "некорректный путь задачи планировщика"; return false; }
             if (p.EndsWith('\\')) { reason = "путь задачи не должен заканчиваться слэшем"; return false; }
+            if (TaskManager.IsProtectedStartupTaskPath(p)) { reason = "защищённая задача планировщика в манифесте"; return false; }
         }
         if (ClosedApps is null || ClosedApps.Count > 15)
         { reason = "слишком много закрытых приложений (лимит 15)"; return false; }
@@ -55,6 +57,7 @@ public sealed class FocusSessionManifest
     internal static readonly HashSet<string> ForbiddenImageNames = new(StringComparer.OrdinalIgnoreCase)
     {
         "cmd.exe", "powershell.exe", "pwsh.exe", "wscript.exe", "cscript.exe", "mshta.exe", "rundll32.exe",
+        "regsvr32.exe", "wmic.exe", "certutil.exe", "bitsadmin.exe", "forfiles.exe",
     };
 
     public static bool IsAllowedAppImage(string? imagePath, out string reason)
@@ -196,10 +199,7 @@ public sealed class FocusSessionStore
             var info = new FileInfo(_path);
             if (info.Length <= 0 || info.Length > _maxBytes) { reason = "манифест пуст или превышает лимит 256 КБ"; return false; }
 
-            using var fs = SafeFileOps.OpenLocalRead(_path);
-            using var ms = new MemoryStream();
-            fs.CopyTo(ms);
-            var bytes = ms.ToArray();
+            var bytes = SafeFileOps.ReadAllBytesNoFollowLimited(_path, _maxBytes);
             var loaded = JsonSerializer.Deserialize<FocusSessionManifest>(bytes, JsonOptions);
             if (loaded is null || !loaded.Validate(out reason)) { reason ??= "манифест не прошёл проверку"; return false; }
             manifest = loaded;

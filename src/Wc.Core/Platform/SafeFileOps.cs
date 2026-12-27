@@ -321,6 +321,31 @@ public static class SafeFileOps
         }
     }
 
+    /// <summary>Reads a regular, non-reparse, single-link local file enforcing <paramref name="maxBytes"/>
+    /// both before and during stream reading so a growing file cannot exhaust memory.</summary>
+    public static byte[] ReadAllBytesNoFollowLimited(string path, long maxBytes)
+    {
+        if (maxBytes <= 0) throw new ArgumentOutOfRangeException(nameof(maxBytes));
+        using var fs = OpenLocalRead(path);
+        if (fs.Length > maxBytes)
+            throw new IOException($"File exceeds maximum allowed size ({maxBytes} bytes).");
+        using var ms = new MemoryStream(capacity: (int)Math.Min(Math.Max(fs.Length, 0), Math.Min(maxBytes, 64 * 1024)));
+        var buffer = new byte[16 * 1024];
+        long total = 0;
+        int read;
+        while ((read = fs.Read(buffer, 0, buffer.Length)) > 0)
+        {
+            total += read;
+            if (total > maxBytes)
+                throw new IOException($"File grew past maximum allowed size ({maxBytes} bytes).");
+            ms.Write(buffer, 0, read);
+        }
+        return ms.ToArray();
+    }
+
+    public static string ReadAllTextNoFollowLimited(string path, long maxBytes, Encoding? encoding = null) =>
+        (encoding ?? new UTF8Encoding(encoderShouldEmitUTF8Identifier: false)).GetString(ReadAllBytesNoFollowLimited(path, maxBytes));
+
     // Expand short 8.3 names to the spelling returned by GetFinalPathNameByHandle.
     internal static string ExpectedFinalPath(string path)
     {

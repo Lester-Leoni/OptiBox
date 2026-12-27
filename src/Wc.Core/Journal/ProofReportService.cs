@@ -284,9 +284,10 @@ public static class ProofReportExporter
         sb.Append("</tbody></table></section>\n");
 
         sb.Append("<section><h2>Изменения (").Append(doc.Items.Count).Append(")</h2>\n");
+        var itemsBySession = doc.Items.ToLookup(i => i.SessionId);
         foreach (var session in doc.Sessions)
         {
-            var items = doc.Items.Where(i => i.SessionId == session.SessionId).ToArray();
+            var items = itemsBySession[session.SessionId].ToArray();
             sb.Append("<details><summary>Сессия ").Append(E(session.SessionId.ToString()[..8])).Append(" — записей: ")
               .Append(items.Length).Append("</summary><table><thead><tr><th>Тип</th><th>Цель</th><th>Статус</th><th>Детали</th><th>До</th><th>После</th></tr></thead><tbody>\n");
             foreach (var item in items)
@@ -301,7 +302,7 @@ public static class ProofReportExporter
 
         sb.Append("<footer class=\"card\"><h2>Что доказывает этот файл</h2>")
           .Append("<p>SHA-256 дайджест подтверждает целостность самого файла чека относительно приложенного файла <code>.sha256.txt</code> (или хеша, полученного по независимому каналу). ")
-          .Append("Любой редактор JSON может пересчитать этот дайджет после правки файла, поэтому один лишь SHA-256 не является подписью и не доказывает авторство содержимого.</p>")
+          .Append("Любой редактор JSON может пересчитать этот дайджест после правки файла, поэтому один лишь SHA-256 не является подписью и не доказывает авторство содержимого.</p>")
           .Append("<p>Подлинность записей журнала доказывается только <strong>HMAC подписи сессии журнала</strong>, проверенной повышающим привилегии агентом OptiBox на исходной машине с доступом к машинному ключу <code>journal.key</code> (отметка <code>macAuthenticated</code> = true и <code>checkedByAgent</code>). ")
           .Append("Отметка <code>display-only-unverified</code> означает, что такая проверка при экспорте не была выполнена. Настоящий отчёт не обещает автоматический откат: для отката всегда перепроверяется живое состояние системы.</p></footer>\n")
           .Append("</body></html>\n");
@@ -352,10 +353,7 @@ public static class ProofReportVerifier
         byte[] bytes;
         try
         {
-            using var fs = SafeFileOps.OpenLocalRead(full);
-            using var ms = new MemoryStream();
-            fs.CopyTo(ms);
-            bytes = ms.ToArray();
+            bytes = SafeFileOps.ReadAllBytesNoFollowLimited(full, maxBytes);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

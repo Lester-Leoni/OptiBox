@@ -94,40 +94,42 @@ public static class InstallSnapshotDiff
         }
 
         var rootPaths = (after.Roots ?? []).ToDictionary(r => r.RootId, r => r.Path, StringComparer.OrdinalIgnoreCase);
-        var topFolders = new List<SnapshotFolderCandidate>();
+        var topKeysByRoot = new Dictionary<string, Dictionary<string, int>>(StringComparer.OrdinalIgnoreCase);
+        var topAccum = new List<(string RootId, string Rel, long Bytes, int Count, long NewestTicks)>();
         foreach (var d in addedDirs)
         {
             var rel = TrimRel(d.RelativePath);
             if (rel.Length == 0) continue;
             if (HasAddedAncestor(d.RootId, rel, addedRelByRoot[d.RootId])) continue; // collapsed under parent new folder
-
-            rootPaths.TryGetValue(d.RootId, out var rootPath);
-            var prefix = rel + "\\";
-            long bytes = 0;
-            var count = 0;
-            long newestTicks = 0;
-            foreach (var f in afterFiles.Values)
-            {
-                if (!string.Equals(f.RootId, d.RootId, StringComparison.OrdinalIgnoreCase)) continue;
-                var fr = TrimRel(f.RelativePath);
-                if (!fr.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) continue;
-                bytes += f.Size;
-                count++;
-                if (f.LastWriteUtcTicks > newestTicks) newestTicks = f.LastWriteUtcTicks;
-            }
-            var full = string.IsNullOrEmpty(rootPath) ? rel : Path.Combine(rootPath, rel);
-            topFolders.Add(new SnapshotFolderCandidate(d.RootId, rel, full, bytes, count,
-                newestTicks > 0 ? new DateTime(newestTicks, DateTimeKind.Utc) : DateTime.MinValue));
+            if (!topKeysByRoot.TryGetValue(d.RootId, out var rootMap))
+                topKeysByRoot[d.RootId] = rootMap = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            if (rootMap.ContainsKey(rel)) continue;
+            rootMap[rel] = topAccum.Count;
+            topAccum.Add((d.RootId, rel, 0L, 0, 0L));
         }
 
-        var topPathsByRoot = topFolders
-            .GroupBy(f => f.RootId, StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(g => g.Key, g => g.Select(x => x.RelativePath).ToArray(), StringComparer.OrdinalIgnoreCase);
-        var filesInOldFolders = addedFiles.Where(f =>
+        // O(F * depth) single pass over afterFiles instead of O(D * F) prefix scans.
+        foreach (var f in afterFiles.Values)
         {
-            var rel = TrimRel(f.RelativePath);
-            return !(topPathsByRoot.TryGetValue(f.RootId, out var tops) && tops.Any(t => rel.StartsWith(t + "\\", StringComparison.OrdinalIgnoreCase)));
-        }).ToArray();
+            if (!topKeysByRoot.TryGetValue(f.RootId, out var rootMap)) continue;
+            var matchIdx = FindContainingTopFolder(rootMap, TrimRel(f.RelativePath));
+            if (matchIdx < 0) continue;
+            var acc = topAccum[matchIdx];
+            topAccum[matchIdx] = (acc.RootId, acc.Rel, acc.Bytes + f.Size, acc.Count + 1,
+                f.LastWriteUtcTicks > acc.NewestTicks ? f.LastWriteUtcTicks : acc.NewestTicks);
+        }
+
+        var topFolders = topAccum.Select(acc =>
+        {
+            rootPaths.TryGetValue(acc.RootId, out var rootPath);
+            var full = string.IsNullOrEmpty(rootPath) ? acc.Rel : Path.Combine(rootPath, acc.Rel);
+            return new SnapshotFolderCandidate(acc.RootId, acc.Rel, full, acc.Bytes, acc.Count,
+                acc.NewestTicks > 0 ? new DateTime(acc.NewestTicks, DateTimeKind.Utc) : DateTime.MinValue);
+        }).ToList();
+
+        var filesInOldFolders = addedFiles.Where(f =>
+            !(topKeysByRoot.TryGetValue(f.RootId, out var rootMap)
+                && FindContainingTopFolder(rootMap, TrimRel(f.RelativePath)) >= 0)).ToArray();
 
         var beforeUn = UninstallMap(before.UninstallEntries);
         var afterUn = UninstallMap(after.UninstallEntries);
@@ -145,6 +147,18 @@ public static class InstallSnapshotDiff
             filesInOldFolders,
             addedUn, removedUn, addedSvc, addedTasks,
             before.Truncated || after.Truncated);
+    }
+
+    private static int FindContainingTopFolder(Dictionary<string, int> topFolderMap, string fileRel)
+    {
+        var idx = fileRel.LastIndexOf('\\');
+        while (idx > 0)
+        {
+            var dir = fileRel[..idx];
+            if (topFolderMap.TryGetValue(dir, out var found)) return found;
+            idx = dir.LastIndexOf('\\');
+        }
+        return -1;
     }
 
     private static bool HasAddedAncestor(string rootId, string rel, HashSet<string> addedSet)
@@ -188,6 +202,7 @@ public static class InstallSnapshotDiff
 public static class InstallSnapshotCapture
 {
     public const int MaxEntriesPerSnapshot = 400_000;
+    public const int MaxDirsPerSnapshot = 200_000;
 
     public static IReadOnlyList<SnapshotRootInfo> FixedRoots()
     {
@@ -276,7 +291,11 @@ public static class InstallSnapshotCapture
                     if (dirEntry is DirectoryInfo sub)
                     {
                         if (IsNoise(childRel, root)) continue;
-                        if (root.Kind != "shortcuts") dirs.Add(new SnapshotDirInfo(root.RootId, childRel));
+                        if (root.Kind != "shortcuts")
+                        {
+                            if (dirs.Count >= MaxDirsPerSnapshot) { truncated = true; return; }
+                            dirs.Add(new SnapshotDirInfo(root.RootId, childRel));
+                        }
                         stack.Push((childFull, childRel));
                     }
                     else if (dirEntry is FileInfo f)
@@ -392,18 +411,23 @@ public sealed class InstallSnapshotStore
     {
         session = null;
         reason = null;
+        string normalizedId;
         string path;
-        try { path = Path.Combine(_dir, NormalizeId(trackingId) + ".json"); }
+        try { normalizedId = NormalizeId(trackingId); path = Path.Combine(_dir, normalizedId + ".json"); }
         catch { reason = "invalid tracking id"; return false; }
         try
         {
             if (!File.Exists(path) || SafeFileOps.IsReparsePoint(path)) { reason = "файл снимка не найден или ссылка"; return false; }
             if (new FileInfo(path).Length > MaxFileBytes) { reason = "файл снимка превышает 64 МБ"; return false; }
-            using var fs = SafeFileOps.OpenLocalRead(path);
-            using var ms = new MemoryStream();
-            fs.CopyTo(ms);
-            session = JsonSerializer.Deserialize<InstallTrackingSession>(ms.ToArray(), JsonOptions);
+            var bytes = SafeFileOps.ReadAllBytesNoFollowLimited(path, MaxFileBytes);
+            session = JsonSerializer.Deserialize<InstallTrackingSession>(bytes, JsonOptions);
             if (session is null) { reason = "пустой JSON снимка"; return false; }
+            if (!string.Equals(session.TrackingId, normalizedId, StringComparison.OrdinalIgnoreCase))
+            {
+                session = null;
+                reason = "несовпадение TrackingId снимка";
+                return false;
+            }
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)

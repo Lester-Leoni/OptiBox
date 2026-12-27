@@ -88,7 +88,7 @@ public static class WindowsUpdateCenterService
             return new WindowsUpdateInstallResult(false, 0, 0, false, Loc.Tr("Слишком много обновлений в одном пакете (максимум 50)."), []);
 
         var perUpdate = new List<string>();
-        dynamic? session = null, searcher = null, result = null, updates = null, installer = null, installResult = null, resultUpdates = null, toInstall = null;
+        dynamic? session = null, searcher = null, result = null, updates = null, installer = null, installResult = null, toInstall = null;
         try
         {
             session = Activator.CreateInstance(Type.GetTypeFromCLSID(UpdateSessionClass, throwOnError: true)!)!;
@@ -158,37 +158,34 @@ public static class WindowsUpdateCenterService
             var total = (int)toInstall.Count;
             progress?.Invoke(Loc.Tr("установка обновлений"), 0, total);
             installResult = installer.Install();
-            resultUpdates = installResult.Updates;
-            var installed = 0;
-            var failed = 0;
             var rc = (int)installResult.ResultCode;
-            if (rc is 2 or 3)
+            var outcome = ProcessInstallResultCore(rc, total, i =>
             {
-                var n = (int)((dynamic)resultUpdates).Count;
-                for (var i = 0; i < n; i++)
+                object? rRc = null, itemRc = null;
+                try
                 {
-                    dynamic r = ((dynamic)resultUpdates).Item(i);
+                    dynamic r = ((dynamic)installResult).GetUpdateResult(i);
+                    rRc = (object)r;
+                    var code = (int)r.ResultCode;
+                    var title = "";
                     try
                     {
-                        var code = (int)r.ResultCode;
-                        var title = (string?)r.Title ?? "";
-                        if (code == 2) { installed++; perUpdate.Add(Loc.Tr($"установлено: {title}")); }
-                        else { failed++; perUpdate.Add(Loc.Tr($"не установлено (код {code}): {title}")); }
+                        dynamic item = ((dynamic)toInstall).Item(i);
+                        itemRc = (object)item;
+                        title = (string?)item.Title ?? "";
                     }
-                    finally { Release((object)r); }
+                    catch { /* title is optional for diagnostics */ }
+                    return (code, title);
                 }
-            }
-            else
+                finally { Release(itemRc); Release(rRc); }
+            }, () =>
             {
-                failed = total;
-                perUpdate.Add(Loc.Tr($"Windows Update вернул код {rc}"));
-            }
-            var reboot = false;
-            try { reboot = (bool)installer.RebootRequired; } catch { }
+                try { return (bool)installResult.RebootRequired; }
+                catch { return false; }
+            });
+            perUpdate.AddRange(outcome.PerUpdate);
             progress?.Invoke(Loc.Tr("установка обновлений"), total, total);
-            var ok = installed > 0 && failed == 0 && rc is 2 or 3;
-            var detail = Loc.Tr($"Установлено: {installed}, не установлено: {failed}.") + (reboot ? " " + Loc.Tr("Требуется перезагрузка.") : "");
-            return new WindowsUpdateInstallResult(ok, installed, failed, reboot, detail, perUpdate.ToArray());
+            return outcome;
         }
         catch (Exception ex)
         {
@@ -196,9 +193,40 @@ public static class WindowsUpdateCenterService
         }
         finally
         {
-                    Release(resultUpdates); Release(installResult); Release(installer);
+                    Release(installResult); Release(installer);
                     Release(toInstall); Release(updates); Release(result); Release(searcher); Release(session);
         }
+    }
+
+    /// <summary>Evaluates WUA IInstallationResult via GetUpdateResult(i) and IInstallationResult.RebootRequired
+    /// (neither IInstallationResult.Updates nor IUpdateInstaller.RebootRequired exist in WUA COM).</summary>
+    internal static WindowsUpdateInstallResult ProcessInstallResultCore(
+        int overallResultCode,
+        int total,
+        Func<int, (int ResultCode, string Title)> getItemResult,
+        Func<bool> getRebootRequired)
+    {
+        var perUpdate = new List<string>();
+        var installed = 0;
+        var failed = 0;
+        if (overallResultCode is 2 or 3)
+        {
+            for (var i = 0; i < total; i++)
+            {
+                var (code, title) = getItemResult(i);
+                if (code == 2) { installed++; perUpdate.Add(Loc.Tr($"установлено: {title}")); }
+                else { failed++; perUpdate.Add(Loc.Tr($"не установлено (код {code}): {title}")); }
+            }
+        }
+        else
+        {
+            failed = total;
+            perUpdate.Add(Loc.Tr($"Windows Update вернул код {overallResultCode}"));
+        }
+        var reboot = getRebootRequired();
+        var ok = installed > 0 && failed == 0 && overallResultCode is 2 or 3;
+        var detail = Loc.Tr($"Установлено: {installed}, не установлено: {failed}.") + (reboot ? " " + Loc.Tr("Требуется перезагрузка.") : "");
+        return new WindowsUpdateInstallResult(ok, installed, failed, reboot, detail, perUpdate.ToArray());
     }
 
     /// <summary>W3: active hours / pause through the documented UX settings values, journal-first.
@@ -214,7 +242,8 @@ public static class WindowsUpdateCenterService
                 throw new InvalidOperationException(Loc.Tr("Активные часы: укажите разные часы в диапазоне 0–23."));
             var a = reg.Write(cs, UxSettings, "ActiveHoursStart", RegistryValueKind.DWord, startHour.ToString());
             var b = reg.Write(cs, UxSettings, "ActiveHoursEnd", RegistryValueKind.DWord, endHour.ToString());
-            var ok = a.Kind is ChangeKind.Change or ChangeKind.Skip && b.Kind is ChangeKind.Change or ChangeKind.Skip;
+            var ok = a.Kind is ChangeKind.Change or ChangeKind.Skip && !a.IsError
+                && b.Kind is ChangeKind.Change or ChangeKind.Skip && !b.IsError;
             var detail = ok
                 ? Loc.Tr($"Активные часы: {startHour:D2}:00–{endHour:D2}:00 (Windows может скорректировать значение).")
                 : Loc.Tr($"Активные часы не изменены: {a.Detail}; {b.Detail}");
@@ -236,7 +265,7 @@ public static class WindowsUpdateCenterService
                 reg.Write(cs, UxSettings, "PauseFeatureUpdatesEndTime", RegistryValueKind.String, until.ToString(fmt)),
                 reg.Write(cs, UxSettings, "PauseQualityUpdatesEndTime", RegistryValueKind.String, until.ToString(fmt)),
             };
-            var ok = c.All(x => x.Kind is ChangeKind.Change or ChangeKind.Skip);
+            var ok = c.All(x => x.Kind is ChangeKind.Change or ChangeKind.Skip && !x.IsError);
             var detail = ok
                 ? (days == 0 ? Loc.Tr("Пауза обновлений снята.") : Loc.Tr($"Обновления приостановлены до {until.ToLocalTime():yyyy-MM-dd HH:mm}."))
                 : Loc.Tr("Пауза обновлений не изменена: ") + string.Join("; ", c.Where(x => x.Kind == ChangeKind.Refused).Select(x => x.Detail));
@@ -439,26 +468,19 @@ public static class OsUpdateWorker
             !AgentHost.SameImageFile(selfPath, parentImage) ||
             Platform.SafeFileOps.IsReparsePoint(inputPath))
             return 5;
+        WorkerInput req;
         try
         {
-            byte[] bytes;
-            using (var fs = SafeFileOps.OpenLocalRead(inputPath))
-            using (var ms = new MemoryStream()) { fs.CopyTo(ms); bytes = ms.ToArray(); }
+            var bytes = SafeFileOps.ReadAllBytesNoFollowLimited(inputPath, MaxInputBytes);
             if (!VerifyWorkerInputBytes(bytes, hash, out var input) || input is null ||
                 !AgentHost.ConstantTimeEquals(input.Secret, secret))
                 return 4;
+            req = input;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
             return 4;
         }
-
-        // Re-read verified input object from the verified bytes for execution.
-        using var fs2 = SafeFileOps.OpenLocalRead(inputPath);
-        using var ms2 = new MemoryStream();
-        fs2.CopyTo(ms2);
-        VerifyWorkerInputBytes(ms2.ToArray(), hash, out var verified);
-        var req = verified!;
 
         bool ok;
         string? resultJson = null, error = null;

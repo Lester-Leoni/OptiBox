@@ -140,7 +140,7 @@ public sealed class TaskManager
             // toggled verified, but some tasks refused - honest mixed report
             if (entryId is not null) _journal!.Complete(entryId, JsonSerializer.Serialize(afterData), "Applied");
             var mixed = new Change(ChangeKind.Change, targetDesc,
-                $"{toggled} of {affected.Count} toggled; denied: {string.Join("; ", failed)}", step);
+                $"{toggled} of {affected.Count} toggled; denied: {string.Join("; ", failed)}", step, isError: true);
             cs.Add(mixed);
             return mixed;
         }

@@ -96,7 +96,7 @@ public sealed partial class MainForm
                 SysLog(Loc.Tr($"Файл больше {UserCleanerImportService.MaxBytes / 1024} КБ — импорт отклонён."));
                 return;
             }
-            var text = await Task.Run(() => File.ReadAllText(path, Encoding.UTF8));
+            var text = await Task.Run(() => Wc.Core.Platform.SafeFileOps.ReadAllTextNoFollowLimited(path, UserCleanerImportService.MaxBytes, Encoding.UTF8));
             var parsed = UserCleanerImportService.Parse(text, Path.GetFileName(path));
             var lines = new List<string>
             {

@@ -315,7 +315,7 @@ public static partial class WslService
         if (exe is null) return new(false, Loc.Tr("Компонент wsl.exe не найден в системе."));
 
         var target = Path.GetFullPath(destinationFolder.Trim());
-        Directory.CreateDirectory(target);
+        SafeFileOps.EnsureSafeDirectory(target);
         var (ec, output) = RunWsl(exe, ["--manage", distro.Trim(), "--move", target], timeoutMs: 600_000);
         return ec == 0
             ? new(true, Loc.Tr($"Дистрибутив «{distro.Trim()}» перенесён в {target}."))

@@ -348,7 +348,8 @@ internal static class CliRunner
             return ExitOk;
         }
         if (batch.Ok) ScheduledMaintenanceService.RecordRun(preset, receipt.Deleted, receipt.RecycledBytes);
-        var cleanOk = batch.Ok && receipt.Failed == 0 && !receipt.TimedOut;
+        var cleanOk = batch.Ok && receipt.Failed == 0 && !receipt.TimedOut
+            && receipt.AuditWriteFailures == 0 && receipt.AuditSkipped == 0;
         Write(new
         {
             ok = cleanOk,
@@ -372,19 +373,25 @@ internal static class CliRunner
     private static int CmdUpdatesCheck()
     {
         var wu = WindowsUpdateService.Read();
+        var wuOk = string.IsNullOrWhiteSpace(wu.Error);
+        var wgOk = false;
         object? winGet = null;
         try
         {
             var scan = PackageUpdates.Search();
+            wgOk = true;
             winGet = new { ok = true, offers = scan.Offers.Length, unknownVersions = scan.UnknownVersions, ambiguous = scan.Ambiguous };
         }
         catch (Exception ex)
         {
             winGet = new { ok = false, error = ex.Message };
         }
+        var allOk = wuOk && wgOk;
+        var status = allOk ? "ok" : (wuOk || wgOk ? "partial" : "failed");
         Write(new
         {
-            ok = true,
+            ok = allOk,
+            status,
             windowsUpdate = new
             {
                 pendingCount = wu.PendingCount,
@@ -398,7 +405,7 @@ internal static class CliRunner
             },
             winGet,
         });
-        return ExitOk;
+        return wuOk || wgOk ? ExitOk : ExitError;
     }
 
     private static int CmdDriversInventory()
@@ -482,6 +489,7 @@ internal static class CliRunner
         {
             if (o.Has("request-token") && o.Has("yes")) return Loc.Tr("--request-token несовместим с --yes (токен сам заменяет подтверждение).");
             if (o.Has("request-token") && o.Has("what-if")) return Loc.Tr("--request-token используется только для реального запуска без --what-if.");
+            if (o.Has("confirm-token") && o.Has("what-if")) return Loc.Tr("--confirm-token не используется вместе с --what-if (предпросмотр не требует токена).");
             if (o.Has("confirm-token") && string.IsNullOrWhiteSpace(o.Get("confirm-token"))) return Loc.Tr("--confirm-token требует значение (base64).");
             if (o.Has("confirm-token") && !o.Has("yes")) return Loc.Tr("--confirm-token передаётся вместе с --yes.");
         }

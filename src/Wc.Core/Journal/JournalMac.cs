@@ -325,7 +325,7 @@ public sealed class JournalMac
                 key = null;
                 return false;
             }
-            Directory.CreateDirectory(dir);
+            Platform.SafeFileOps.EnsureSafeDirectory(dir);
             if (Platform.SafeFileOps.IsReparsePoint(dir))
             {
                 key = null;

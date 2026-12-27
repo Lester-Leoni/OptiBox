@@ -169,6 +169,7 @@ public sealed partial class MainForm : Form
         _progressTimer.Dispose();
         _backgroundTimer?.Stop();
         _backgroundTimer?.Dispose();
+        _backgroundCheckGate.Dispose();
         if (_widget is not null)
         {
             _widget.Close();
@@ -2713,7 +2714,7 @@ public sealed partial class MainForm : Form
     {
         try
         {
-            Directory.CreateDirectory(WcPaths.DefaultRoot);
+            Wc.Core.Platform.SafeFileOps.EnsureSafeDirectory(WcPaths.DefaultRoot);
             Process.Start(new ProcessStartInfo(WcPaths.DefaultRoot) { UseShellExecute = true })?.Dispose();
             LogD(Loc.Tr("папка данных: ") + WcPaths.DefaultRoot);
             LogS(Loc.Tr("папка данных: ") + WcPaths.DefaultRoot);

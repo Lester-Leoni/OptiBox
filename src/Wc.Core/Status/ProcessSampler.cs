@@ -1,22 +1,34 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using System.Text.RegularExpressions;
+using Wc.Core.Platform;
 
 namespace Wc.Core.Status;
 
 /// <summary>W2: process sampler with CPU deltas, image path and signature status. CPU percent is
-/// measured between two snapshots over <c>intervalMs</c> (100% = one core saturated), so the
+/// measured between two snapshots over real elapsed wall time (100% = all cores saturated), so the
 /// caller should run it off the UI thread. PIDs are keyed together with the start time, which
-/// closes the PID-reuse race.</summary>
-public static class ProcessSampler
+/// closes the PID-reuse race. Signature checks run once per unique image path after CPU sampling
+/// and are cached briefly by (path, size, mtime).</summary>
+public static partial class ProcessSampler
 {
+    private static readonly TimeSpan SignatureCacheTtl = TimeSpan.FromMinutes(5);
+    private static readonly ConcurrentDictionary<string, (long Size, long LastWriteTicks, DateTime ExpiresUtc, string Label)> SignatureCache =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    [GeneratedRegex(@"(?:^|,\s*)O\s*=\s*""?Microsoft Corporation""?(?:,|$)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex MicrosoftOrgPattern();
+
     public static IReadOnlyList<ProcessRow> Sample(int max = 300, int intervalMs = 200)
     {
         intervalMs = Math.Clamp(intervalMs, 50, 2000);
+        var sw = Stopwatch.StartNew();
         var first = Snapshot();
         Thread.Sleep(intervalMs);
         var second = Snapshot();
-        var wallMs = (double)Math.Max(1, intervalMs);
+        var wallMs = Math.Max(1.0, sw.Elapsed.TotalMilliseconds);
         var cores = Math.Max(1, Environment.ProcessorCount);
         var rows = new List<ProcessRow>();
         foreach (var (key, b) in second)
@@ -26,10 +38,39 @@ public static class ProcessSampler
             var cpu = Math.Clamp(deltaMs / (wallMs * cores) * 100.0, 0, 100);
             rows.Add(b.Row with { CpuPercent = Math.Round(cpu, 1) });
         }
-        return rows.OrderByDescending(r => r.CpuPercent)
+        var top = rows.OrderByDescending(r => r.CpuPercent)
             .ThenByDescending(r => r.WorkingSetBytes)
             .ThenBy(r => r.Name, StringComparer.OrdinalIgnoreCase)
             .Take(Math.Clamp(max, 1, 2000)).ToArray();
+
+        // Check signatures ONLY once per unique path on the final list (never twice per process
+        // inside the CPU sampling window, which previously distorted wallMs).
+        for (var i = 0; i < top.Length; i++)
+        {
+            if (string.IsNullOrWhiteSpace(top[i].ImagePath)) continue;
+            top[i] = top[i] with { Signature = SignatureOfCached(top[i].ImagePath) };
+        }
+        return top;
+    }
+
+    private static string SignatureOfCached(string path)
+    {
+        try
+        {
+            var info = new FileInfo(path);
+            if (!info.Exists) return "";
+            var now = DateTime.UtcNow;
+            if (SignatureCache.TryGetValue(path, out var cached)
+                && cached.ExpiresUtc > now
+                && cached.Size == info.Length
+                && cached.LastWriteTicks == info.LastWriteTimeUtc.Ticks)
+                return cached.Label;
+            var label = SignatureOf(path);
+            if (SignatureCache.Count > 2048) SignatureCache.Clear();
+            SignatureCache[path] = (info.Length, info.LastWriteTimeUtc.Ticks, now + SignatureCacheTtl, label);
+            return label;
+        }
+        catch { return Loc.Tr("н/д"); }
     }
 
     private static Dictionary<(int Pid, DateTime? Start), (ProcessRow Row, TimeSpan Total)> Snapshot()
@@ -52,7 +93,7 @@ public static class ProcessSampler
                 try { total = p.TotalProcessorTime; } catch { }
                 var path = SafePath(p);
                 map[(p.Id, started)] = (new ProcessRow(p.Id, name, ws, priv, started,
-                    ProcessService.IsProtectedName(name), 0, path, SignatureOf(path)), total);
+                    ProcessService.IsProtectedName(name), 0, path, ""), total);
             }
             catch { /* process exited while enumerating */ }
             finally { p.Dispose(); }
@@ -76,9 +117,13 @@ public static class ProcessSampler
     /// <summary>Plan v3 S7: public read-only signature status for an installer path preview.</summary>
     public static string SignatureStatusForPath(string path) => SignatureOf(path);
 
+    internal static bool IsMicrosoftSubject(string? subject) =>
+        !string.IsNullOrWhiteSpace(subject) && MicrosoftOrgPattern().IsMatch(subject);
+
     internal static string SignatureOfCore(string path, Func<string, bool> verifyTrust)
     {
         if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return "";
+        if (SafeFileOps.IsReparsePoint(path)) return Loc.Tr("н/д");
         var trusted = false;
         try { trusted = verifyTrust(path); }
         catch { trusted = false; }
@@ -89,7 +134,7 @@ public static class ProcessSampler
 #pragma warning restore SYSLIB0057
             var subject = cert?.Subject ?? "";
             if (!trusted) return Loc.Tr("Подпись недоверенная");
-            return subject.Contains("Microsoft", StringComparison.OrdinalIgnoreCase)
+            return IsMicrosoftSubject(subject)
                 ? Loc.Tr("Microsoft")
                 : Loc.Tr("Подпись проверена");
         }
@@ -109,8 +154,9 @@ public static class ProcessSampler
     /// trusted root, cache-only URL retrieval, no network revocation delay).</summary>
     internal static bool VerifyTrustOffline(string filePath)
     {
+        if (SafeFileOps.IsReparsePoint(filePath)) return false;
         var actionId = new Guid("00AAC56B-CD44-11d0-8CC2-00C04FC295EE"); // WINTRUST_ACTION_GENERIC_VERIFY_V2
-        using var fs = File.Open(filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var fs = SafeFileOps.OpenLocalRead(filePath);
         var fileInfo = new WINTRUST_FILE_INFO
         {
             cbStruct = (uint)System.Runtime.InteropServices.Marshal.SizeOf<WINTRUST_FILE_INFO>(),

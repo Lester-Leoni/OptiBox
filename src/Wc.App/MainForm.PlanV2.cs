@@ -77,7 +77,7 @@ public sealed partial class MainForm
         };
         btnTaskMgr.Click += (_, _) =>
         {
-            try { Process.Start(new ProcessStartInfo("taskmgr.exe") { UseShellExecute = true })?.Dispose(); }
+            try { Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "taskmgr.exe")) { UseShellExecute = false })?.Dispose(); }
             catch { /* shell may be unavailable */ }
         };
         body.Controls.Add(MakeButtonRow(btnRefresh, btnKill, btnTaskMgr));

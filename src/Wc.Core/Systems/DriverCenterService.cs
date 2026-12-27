@@ -275,12 +275,16 @@ public static class DriverBackupGuard
     }
 
     public static bool TryCreateManifest(string root, out string detail,
-        IReadOnlyList<DriverStorePackage>? inventory = null)
+        IReadOnlyList<DriverStorePackage>? inventory = null, string? signedBackupFolder = null)
     {
         try
         {
             var fullRoot = NormalizeExistingRoot(root);
             if (!IsOutsideWindows(fullRoot, out detail)) return false;
+            var manifestRoot = string.IsNullOrWhiteSpace(signedBackupFolder)
+                ? fullRoot
+                : Path.TrimEndingDirectorySeparator(Path.GetFullPath(signedBackupFolder));
+            if (!IsOutsideWindows(manifestRoot, out detail)) return false;
             if (SafeFileOps.IsReparsePoint(fullRoot)) { detail = Loc.Tr("Папка экспорта является ссылкой."); return false; }
             inventory ??= DriverCenterService.ReadDriverStoreInventory();
 
@@ -325,7 +329,7 @@ public static class DriverBackupGuard
             }
             hashes.Sort((a, b) => string.Compare(a.RelativePath, b.RelativePath, StringComparison.OrdinalIgnoreCase));
             infEntries.Sort((a, b) => string.Compare(a.RelativeInfPath, b.RelativeInfPath, StringComparison.OrdinalIgnoreCase));
-            var manifest = new DriverBackupManifest(1, DateTime.UtcNow, fullRoot,
+            var manifest = new DriverBackupManifest(1, DateTime.UtcNow, manifestRoot,
                 infEntries.ToArray(), hashes.ToArray(), "");
             var key = SigningKeyProvider() ?? throw new InvalidOperationException(Loc.Tr("Машинный ключ подписи бэкапа недоступен."));
             manifest = manifest with { Signature = ComputeSignature(manifest, key) };
@@ -338,6 +342,93 @@ public static class DriverBackupGuard
         {
             detail = Loc.Tr($"Не удалось создать манифест бэкапа драйверов: {ex.Message}");
             return false;
+        }
+    }
+
+    /// <summary>Creates an empty admin-only staging folder for pnputil /export-driver so
+    /// unprivileged processes cannot race to plant files before HMAC manifest signing.</summary>
+    public static string CreateExportStage()
+    {
+        var baseRoot = CurrentStageRoot();
+        SafeFileOps.EnsureSafeDirectory(baseRoot);
+        if (Platform.NativeProcess.IsElevated()) Wc.Core.Journal.JournalMac.HardenAcl(baseRoot);
+        var stageDir = Path.Combine(baseRoot, "stage-" + Guid.NewGuid().ToString("N"));
+        SafeFileOps.EnsureSafeDirectory(stageDir);
+        if (Platform.NativeProcess.IsElevated()) Wc.Core.Journal.JournalMac.HardenAcl(stageDir);
+        return stageDir;
+    }
+
+    /// <summary>Signs files inside the isolated staging folder (binding the manifest to
+    /// <paramref name="targetRoot"/>), then copies only the signed files and manifest into
+    /// <paramref name="targetRoot"/> without following reparse points or hardlinks.</summary>
+    public static bool TryPublishStagedExport(string stageDir, string targetRoot, out string detail,
+        IReadOnlyList<DriverStorePackage>? inventory = null)
+    {
+        try
+        {
+            var fullTarget = Path.TrimEndingDirectorySeparator(Path.GetFullPath(targetRoot));
+            if (!IsOutsideWindows(fullTarget, out detail)) return false;
+            SafeFileOps.EnsureSafeDirectory(fullTarget);
+            if (SafeFileOps.IsReparsePoint(fullTarget))
+            {
+                detail = Loc.Tr("Папка экспорта является ссылкой.");
+                return false;
+            }
+            if (!TryCreateManifest(stageDir, out detail, inventory, signedBackupFolder: fullTarget))
+                return false;
+            var manifestPath = Path.Combine(stageDir, ManifestFileName);
+            DriverBackupManifest? manifest;
+            using (var mfs = SafeFileOps.OpenLocalRead(manifestPath))
+            using (var reader = new StreamReader(mfs, System.Text.Encoding.UTF8))
+            {
+                manifest = System.Text.Json.JsonSerializer.Deserialize<DriverBackupManifest>(reader.ReadToEnd(),
+                    new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+            }
+            if (manifest is null || manifest.Files is null)
+            {
+                detail = Loc.Tr("Манифест бэкапа имеет неверную структуру.");
+                return false;
+            }
+            foreach (var f in manifest.Files)
+            {
+                var rel = SafeRelativePath(f.RelativePath);
+                CopyFileNoFollow(Path.Combine(stageDir, rel), Path.Combine(fullTarget, rel));
+            }
+            CopyFileNoFollow(manifestPath, Path.Combine(fullTarget, ManifestFileName));
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
+        {
+            detail = Loc.Tr($"Не удалось создать манифест бэкапа драйверов: {ex.Message}");
+            return false;
+        }
+    }
+
+    private static void CopyFileNoFollow(string sourcePath, string destinationPath)
+    {
+        var fullDest = Path.GetFullPath(destinationPath);
+        var destDir = Path.GetDirectoryName(fullDest)
+            ?? throw new InvalidOperationException($"Invalid destination path: {destinationPath}");
+        SafeFileOps.EnsureSafeDirectory(destDir);
+        if (File.Exists(fullDest)) SafeFileOps.VerifyExistingTargetSafe(fullDest);
+        var tmpPath = Path.Combine(destDir, $"{Path.GetFileName(fullDest)}.{Guid.NewGuid():N}.tmp");
+        try
+        {
+            using (var input = SafeFileOps.OpenLocalRead(sourcePath))
+            using (var output = new FileStream(tmpPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                input.CopyTo(output);
+                output.Flush(flushToDisk: true);
+            }
+            if (SafeFileOps.IsReparsePoint(destDir))
+                throw new UnauthorizedAccessException($"Refusing reparse-point directory: {destDir}");
+            if (File.Exists(fullDest)) SafeFileOps.VerifyExistingTargetSafe(fullDest);
+            File.Move(tmpPath, fullDest, overwrite: true);
+        }
+        catch
+        {
+            try { if (File.Exists(tmpPath)) File.Delete(tmpPath); } catch { }
+            throw;
         }
     }
 
@@ -407,7 +498,7 @@ public static class DriverBackupGuard
                 if (!File.Exists(src)) throw new IOException($"Missing {f.RelativePath}");
                 using var fs = SafeFileOps.OpenLocalRead(src);
                 var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(fs));
-                if (hash != f.Sha256 || new FileInfo(src).Length != f.Length)
+                if (!string.Equals(hash, f.Sha256, StringComparison.OrdinalIgnoreCase) || fs.Length != f.Length)
                     throw new IOException($"Hash mismatch for {f.RelativePath}");
             }
             detail = Loc.Tr($"Бэкап пакета {infName} подтверждён подписанным манифестом и хэшами файлов.");
@@ -534,14 +625,20 @@ public static class DriverBackupGuard
         {
             var dir = stack.Pop();
             if (SafeFileOps.IsReparsePoint(dir)) continue;
-            foreach (var file in Directory.EnumerateFiles(dir))
+            IEnumerable<string> dirFiles;
+            try { dirFiles = Directory.EnumerateFiles(dir).ToArray(); }
+            catch (Exception ex) when (ex is UnauthorizedAccessException or IOException) { continue; }
+            foreach (var file in dirFiles)
             {
                 if (string.Equals(Path.GetFileName(file), ManifestFileName, StringComparison.OrdinalIgnoreCase)) continue;
                 if (SafeFileOps.IsReparsePoint(file)) continue;
                 if (++count > MaxFiles) throw new InvalidOperationException("Too many files in backup folder");
                 yield return file;
             }
-            foreach (var sub in Directory.EnumerateDirectories(dir))
+            IEnumerable<string> subDirs;
+            try { subDirs = Directory.EnumerateDirectories(dir).ToArray(); }
+            catch (Exception ex) when (ex is UnauthorizedAccessException or IOException) { continue; }
+            foreach (var sub in subDirs)
                 if (!SafeFileOps.IsReparsePoint(sub)) stack.Push(sub);
         }
     }

@@ -118,11 +118,11 @@ public sealed class CliConfirmationService
             var ok = WithMutex(() =>
             {
                 var list = LoadRecords();
-                var rec = list.FirstOrDefault(r => string.Equals(r.TokenSha256, tokenSha, StringComparison.OrdinalIgnoreCase));
+                var rec = list.FirstOrDefault(r => ConstantTimeHexEquals(r.TokenSha256, tokenSha));
                 if (rec is null) { why = "token-not-found"; return false; }
                 if (rec.Used) { why = "token-already-used"; return false; }
                 if (nowUtc >= rec.ExpiresUtc) { why = "token-expired"; return false; }
-                if (!string.Equals(rec.RequestHash, reqLower, StringComparison.Ordinal))
+                if (!ConstantTimeHexEquals(rec.RequestHash, reqLower))
                 { why = "request-hash-mismatch"; return false; }
 
                 // Atomically mark used BEFORE returning so replay fails even if the caller crashes next.
@@ -163,14 +163,7 @@ public sealed class CliConfirmationService
         if (!File.Exists(_path)) return [];
         var info = new FileInfo(_path);
         if (info.Length <= 0 || info.Length > _maxBytes) throw new IOException("Token store size out of bounds.");
-        byte[] blob;
-        using (var fs = SafeFileOps.OpenLocalRead(_path))
-        using (var ms = new MemoryStream())
-        {
-            fs.CopyTo(ms);
-            if (ms.Length > _maxBytes) throw new IOException("Token store grew past limit.");
-            blob = ms.ToArray();
-        }
+        var blob = SafeFileOps.ReadAllBytesNoFollowLimited(_path, _maxBytes);
         var plain = ProtectedData.Unprotect(blob, Entropy, DataProtectionScope.CurrentUser);
         try { return JsonSerializer.Deserialize<List<TokenRecord>>(plain, JsonOptions) ?? []; }
         finally { CryptographicOperations.ZeroMemory(plain); }
@@ -192,4 +185,12 @@ public sealed class CliConfirmationService
 
     private static bool IsHex64(string? s) =>
         s is { Length: 64 } && s.All(c => c is >= '0' and <= '9' || c is >= 'a' and <= 'f' || c is >= 'A' and <= 'F');
+
+    private static bool ConstantTimeHexEquals(string? a, string? b)
+    {
+        if (!IsHex64(a) || !IsHex64(b)) return false;
+        return CryptographicOperations.FixedTimeEquals(
+            Convert.FromHexString(a!),
+            Convert.FromHexString(b!));
+    }
 }

@@ -88,12 +88,13 @@ public static class CloudFootprintAnalyzer
     }
 
     /// <summary>Read-only discovery of registered Cloud Files SyncRoots in HKCU SyncRootManager.
-    /// Reads string values from namespace keys and their UserSyncRoots subkeys (expanding %ENV% only).
-    /// No DLL resources are resolved (strings starting with '@' are skipped).</summary>
+    /// Reads string values exclusively from UserSyncRoots subkeys (preferring the current user SID),
+    /// expanding %ENV% only. No DLL resources are resolved (strings starting with '@' are skipped).</summary>
     public static IReadOnlyList<(string ProviderId, string Path)> ReadRegisteredSyncRoots()
     {
         var result = new List<(string, string)>();
         var seenPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var currentSid = UserContext.CurrentProcessSid();
         try
         {
             using var manager = Registry.CurrentUser.OpenSubKey(
@@ -106,9 +107,10 @@ public static class CloudFootprintAnalyzer
                     using var nsKey = manager.OpenSubKey(nsId);
                     if (nsKey is null) continue;
                     var candidates = new List<string>();
-                    CollectStringValues(nsKey, candidates);
                     using (var usr = nsKey.OpenSubKey("UserSyncRoots"))
-                        if (usr is not null) CollectStringValues(usr, candidates);
+                    {
+                        if (usr is not null) CollectUserSyncRootValues(usr, currentSid, candidates);
+                    }
 
                     foreach (var raw in candidates)
                     {
@@ -130,9 +132,13 @@ public static class CloudFootprintAnalyzer
         return result;
     }
 
-    private static void CollectStringValues(RegistryKey key, List<string> sink)
+    private static void CollectUserSyncRootValues(RegistryKey key, string currentSid, List<string> sink)
     {
-        foreach (var name in key.GetValueNames())
+        var names = key.GetValueNames();
+        var sidMatches = names.Where(n => !string.IsNullOrEmpty(currentSid)
+            && string.Equals(n, currentSid, StringComparison.OrdinalIgnoreCase)).ToArray();
+        var chosen = sidMatches.Length > 0 ? sidMatches : names;
+        foreach (var name in chosen)
         {
             try
             {
@@ -272,7 +278,7 @@ public static class CloudFootprintAnalyzer
     }
 
     /// <summary>Quick metadata-only probe (maxEntries cap) used to verify a user-picked folder
-    /// actually contains Cloud Files items before treating it as an obлачная папка.</summary>
+    /// actually contains Cloud Files items before treating it as an облачная папка.</summary>
     public static bool ContainsCloudAttributes(string folderPath, int maxEntries = 5000)
     {
         if (string.IsNullOrWhiteSpace(folderPath) || !Directory.Exists(folderPath) || SafeFileOps.IsReparsePoint(folderPath))

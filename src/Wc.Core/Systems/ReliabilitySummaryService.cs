@@ -97,7 +97,7 @@ public static class ReliabilitySummaryService
         $evErr = $null
         $events = @()
         try {
-          $raw = @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; StartTime = (Get-Date).AddDays(-7); Level = 1,2 } -MaxEvents 200 -ErrorAction SilentlyContinue)
+          $raw = @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; StartTime = (Get-Date).AddDays(-7); Level = 1,2 } -MaxEvents 201 -ErrorAction SilentlyContinue)
           foreach ($e in $raw) {
             $msg = ''
             if ($null -ne $e.Message) { $msg = ($e.Message -replace '\s+', ' '); if ($msg.Length -gt 240) { $msg = $msg.Substring(0, 240) } }
@@ -113,7 +113,7 @@ public static class ReliabilitySummaryService
         $dumpBytes = $null
         $lastDump = $null
         try {
-          if (Test-Path -LiteralPath $dumpDir -PathType Container) {
+          if (Test-Path -LiteralPath $dumpDir -PathType Container -ErrorAction Stop) {
             $items = @(Get-ChildItem -LiteralPath $dumpDir -Filter *.dmp -File -ErrorAction Stop | Where-Object { $_.LastWriteTime -ge (Get-Date).AddDays(-7) })
             $dumpAccessible = $true
             $dumpCount = $items.Count
@@ -121,6 +121,11 @@ public static class ReliabilitySummaryService
             $dumpBytes = if ($null -eq $sum) { 0 } else { [long]$sum }
             $top = $items | Sort-Object LastWriteTime -Descending | Select-Object -First 1
             if ($null -ne $top) { $lastDump = $top.LastWriteTime.ToUniversalTime().ToString('o') }
+          } else {
+            # On a healthy system without prior BSODs the Minidump folder simply does not exist.
+            $dumpAccessible = $true
+            $dumpCount = 0
+            $dumpBytes = 0
           }
         } catch { $dumpAccessible = $false; $dumpCount = $null; $dumpBytes = $null; $lastDump = $null }
 

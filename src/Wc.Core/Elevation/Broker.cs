@@ -500,15 +500,20 @@ public static class BrokerJobRunner
                 bufferSize: 65536, leaveOpen: true) { AutoFlush = true };
             using var writeGate = new SemaphoreSlim(1, 1);
 
-            void SendFrame(PipeProtocol.Frame frame)
+            bool SendFrame(PipeProtocol.Frame frame)
             {
-                if (!writeGate.Wait(2000)) return;
+                if (!writeGate.Wait(2000))
+                {
+                    Trace($"pipe writeGate timed out sending frame '{frame.Type}'");
+                    return false;
+                }
                 try
                 {
-                    if (pipeServer.IsConnected)
-                        writer.WriteLine(PipeProtocol.Serialize(frame));
+                    if (!pipeServer.IsConnected) return false;
+                    writer.WriteLine(PipeProtocol.Serialize(frame));
+                    return true;
                 }
-                catch { /* pipe closed */ }
+                catch { /* pipe closed */ return false; }
                 finally { writeGate.Release(); }
             }
 
@@ -534,9 +539,12 @@ public static class BrokerJobRunner
                 return BrokerResult.Fail(Loc.Tr("результаты не от этого агента: эхо-секрет не совпал (подмена сессии)"));
             }
 
+            var jobsSent = false;
             if (!liveSession.DispatchUnlessCancelled(() =>
-                SendFrame(new PipeProtocol.Frame("jobs", ParentSecret: parentSecret, JobsJson: jobsJson))))
+                jobsSent = SendFrame(new PipeProtocol.Frame("jobs", ParentSecret: parentSecret, JobsJson: jobsJson))))
                 return new BrokerResult(false, true, null, Loc.Tr("Операция отменена до запуска заданий."), child.Id);
+            if (!jobsSent)
+                return BrokerResult.Fail(Loc.Tr("Не удалось передать задания агенту по каналу связи."));
             liveSession.AttachCancelHandler(() => SendFrame(new PipeProtocol.Frame("cancel")));
 
             ResultFile? file = null;

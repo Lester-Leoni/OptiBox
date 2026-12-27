@@ -23,7 +23,7 @@ public static class WcPaths
     public static string EnsureLogDir()
     {
         var dir = LogDir();
-        Directory.CreateDirectory(dir);
+        Platform.SafeFileOps.EnsureSafeDirectory(dir);
         return dir;
     }
 }

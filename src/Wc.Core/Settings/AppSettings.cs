@@ -245,18 +245,26 @@ public static class SettingsStore
     public static string FilePath(string? root = null) =>
         Path.Combine(root ?? WcPaths.DefaultRoot, FileName);
 
+    private const long MaxSettingsBytes = 1024 * 1024;
+
     public static AppSettings Load(string? root = null)
     {
         var path = FilePath(root);
         try
         {
             if (!File.Exists(path)) return new AppSettings();
-            var loaded = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(path), JsonOptions);
+            var json = Platform.SafeFileOps.ReadAllTextNoFollowLimited(path, MaxSettingsBytes);
+            var loaded = JsonSerializer.Deserialize<AppSettings>(json, JsonOptions);
             return (loaded ?? new AppSettings()).Normalized();
         }
         catch
         {
-            try { File.Copy(path, path + ".broken", overwrite: true); } catch { /* best effort */ }
+            try
+            {
+                if (File.Exists(path) && !Platform.SafeFileOps.IsReparsePoint(path) && !Platform.SafeFileOps.IsReparsePoint(path + ".broken"))
+                    File.Copy(path, path + ".broken", overwrite: true);
+            }
+            catch { /* best effort */ }
             return new AppSettings();
         }
     }

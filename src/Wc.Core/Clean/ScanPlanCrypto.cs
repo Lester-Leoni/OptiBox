@@ -33,8 +33,16 @@ public static class ScanPlanCrypto
         var ciphertext = new byte[plaintext.Length];
         var aad = BuildAad(scan.SessionId, scan.TargetUserSid);
 
-        using var aes = new AesGcm(key, TagSize);
-        aes.Encrypt(nonce, plaintext, ciphertext, tag, aad);
+        try
+        {
+            using var aes = new AesGcm(key, TagSize);
+            aes.Encrypt(nonce, plaintext, ciphertext, tag, aad);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(plaintext);
+            CryptographicOperations.ZeroMemory(key);
+        }
 
         var output = new byte[Magic.Length + NonceSize + TagSize + ciphertext.Length];
         Magic.CopyTo(output, 0);
@@ -90,6 +98,11 @@ public static class ScanPlanCrypto
         {
             tamperReason = Loc.Tr("подпись или шифр плана очистки не совпадает (файл подменён) — выполните СКАНИРОВАНИЕ заново");
             return null;
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(plaintext);
+            CryptographicOperations.ZeroMemory(key);
         }
     }
 

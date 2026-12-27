@@ -159,19 +159,31 @@ public static partial class HostsService
         if (string.Equals(beforeHash, afterHash, StringComparison.Ordinal))
             return new Change(ChangeKind.Skip, path, Loc.Tr("файл hosts уже в нужном состоянии"), null);
 
-        var beforeData = new HostsOpData(path, req.Action.ToString(), beforeText, afterText, beforeHash, afterHash);
-        var afterData = beforeData;
+        // Store beforeContent only in beforeData and afterContent only in afterData to avoid
+        // triplicating a multi-megabyte hosts file inside the journal entry.
+        var beforeData = new HostsOpData(path, req.Action.ToString(), beforeText, "", beforeHash, afterHash);
+        var afterData = new HostsOpData(path, req.Action.ToString(), "", afterText, beforeHash, afterHash);
         var entryId = journal?.RecordPending("hosts", path, JsonSerializer.Serialize(beforeData), $"hosts {req.Action}",
             JsonSerializer.Serialize(afterData));
 
         try
         {
             WriteAtomic(path, afterText);
-            var verifyHash = Sha256Hex(File.ReadAllText(path, Utf8NoBom));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            journal?.Complete(entryId ?? "", null, "Refused");
+            return new Change(ChangeKind.Refused, path, ex.Message, null, isError: true);
+        }
+
+        try
+        {
+            var verifyHash = Sha256Hex(SafeFileOps.ReadAllTextNoFollowLimited(path, MaxHostsFileBytes, Utf8NoBom));
             if (!string.Equals(verifyHash, afterHash, StringComparison.Ordinal))
             {
-                journal?.Complete(entryId ?? "", null, "Failed");
-                return new Change(ChangeKind.Refused, path, Loc.Tr("проверка записи hosts не прошла"), null, isError: true);
+                journal?.Complete(entryId ?? "", JsonSerializer.Serialize(afterData), "Applied");
+                return new Change(ChangeKind.Change, path, Loc.Tr("проверка записи hosts не прошла"),
+                    new HostsRevertStep(beforeData, afterData), isError: true);
             }
             journal?.Complete(entryId ?? "", JsonSerializer.Serialize(afterData), "Applied");
             return new Change(ChangeKind.Change, path, Loc.Tr($"файл hosts обновлён ({req.Action})"),
@@ -179,8 +191,10 @@ public static partial class HostsService
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            journal?.Complete(entryId ?? "", null, "Refused");
-            return new Change(ChangeKind.Refused, path, ex.Message, null, isError: true);
+            // WriteAtomic already succeeded, so keep the revertable journal entry as Applied.
+            journal?.Complete(entryId ?? "", JsonSerializer.Serialize(afterData), "Applied");
+            return new Change(ChangeKind.Change, path, ex.Message,
+                new HostsRevertStep(beforeData, afterData), isError: true);
         }
     }
 
@@ -240,7 +254,7 @@ public sealed class HostsRevertStep : IRevertStep
         {
             if (SafeFileOps.IsReparsePoint(_before.Path)) return RevertOutcome.Failed;
             var live = File.Exists(_before.Path)
-                ? File.ReadAllText(_before.Path, new UTF8Encoding(false))
+                ? SafeFileOps.ReadAllTextNoFollowLimited(_before.Path, HostsService.MaxHostsFileBytes, new UTF8Encoding(false))
                 : "";
             var liveHash = HostsService.Sha256Hex(live);
             if (string.Equals(liveHash, _before.BeforeSha256, StringComparison.Ordinal))
@@ -249,7 +263,7 @@ public sealed class HostsRevertStep : IRevertStep
                 return RevertOutcome.Conflict;
 
             HostsService.WriteAtomic(_before.Path, _before.BeforeContent);
-            var verify = HostsService.Sha256Hex(File.ReadAllText(_before.Path, new UTF8Encoding(false)));
+            var verify = HostsService.Sha256Hex(SafeFileOps.ReadAllTextNoFollowLimited(_before.Path, HostsService.MaxHostsFileBytes, new UTF8Encoding(false)));
             return string.Equals(verify, _before.BeforeSha256, StringComparison.Ordinal)
                 ? RevertOutcome.Restored
                 : RevertOutcome.Failed;

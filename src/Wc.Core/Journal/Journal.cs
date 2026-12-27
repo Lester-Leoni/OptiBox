@@ -74,7 +74,7 @@ public sealed class RevertJournal : IJournalSink
         _allowUnsignedFixture = createDirectory && dir != null && !_mac.Strict
             && !string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(dir)),
                 Path.TrimEndingDirectorySeparator(Path.GetFullPath(WcPaths.JournalDir())), StringComparison.OrdinalIgnoreCase);
-        if (createDirectory) Directory.CreateDirectory(_dir);
+        if (createDirectory) Platform.SafeFileOps.EnsureSafeDirectory(_dir);
         // Hardening: unsigned legacy sessions are never silently signed on key creation;
         // an unprivileged process could otherwise pre-plant a forged DPAPI session before
         // the first elevated run. Unverified unsigned files are quarantined by JournalRepair.
@@ -290,7 +290,7 @@ public sealed class RevertJournal : IJournalSink
                 reason = "redirected session file";
                 return false;
             }
-            if (!TryLoadCore(File.ReadAllBytes(path), strict, out session, out reason)) return false;
+            if (!TryLoadCore(Platform.SafeFileOps.ReadAllBytesNoFollowLimited(path, 64L * 1024 * 1024), strict, out session, out reason)) return false;
             if (session.SessionId != expectedId)
             {
                 reason = "session id mismatch (blob replay)";

@@ -30,6 +30,15 @@ $stamp = (Get-Date).ToUniversalTime().ToString('yyyyMMdd-HHmmss')
 $logPath = Join-Path $outDir ("vm-checks-{0}.log" -f $stamp)
 Start-Transcript -Path $logPath -Force | Out-Null
 
+function Format-QuotedArgs {
+    param([string[]]$Arguments)
+    return (($Arguments | ForEach-Object {
+        if ([string]::IsNullOrEmpty($_) -or $_ -match '[\s"]') {
+            '"' + ($_ -replace '(\\*)"', '$1$1\"' -replace '(\\+)$', '$1$1') + '"'
+        } else { $_ }
+    }) -join ' ')
+}
+
 function Invoke-OptiBoxCli {
     param([string]$ExePath, [string[]]$CliArgs)
     $psi = New-Object System.Diagnostics.ProcessStartInfo
@@ -39,7 +48,8 @@ function Invoke-OptiBoxCli {
     $psi.RedirectStandardError = $true
     $psi.CreateNoWindow = $true
     # OptiBox CLI dispatch requires '--cli' as the first argument (CliRunner.IsCliInvocation).
-    foreach ($a in $CliArgs) { [void]$psi.ArgumentList.Add($a) }
+    # Use quoted Arguments string for Windows PowerShell 5.1 (.NET Framework 4.8) compatibility.
+    $psi.Arguments = Format-QuotedArgs $CliArgs
     $p = [System.Diagnostics.Process]::Start($psi)
     $stdout = $p.StandardOutput.ReadToEndAsync()
     $stderr = $p.StandardError.ReadToEndAsync()
@@ -118,9 +128,10 @@ try {
 
     if ($RunOfflineBuild) {
         Write-Host '=== VM-1: full offline build.ps1 -SkipPublish (no host sandbox) ==='
-        $trx1 = Join-Path $outDir ("vm1-build-{0}.trx" -f $stamp)
         & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $RepoRoot 'build.ps1') -SkipPublish
-        Write-Host ("build.ps1 exit={0}" -f $LASTEXITCODE)
+        $buildExit = $LASTEXITCODE
+        Write-Host ("build.ps1 exit={0}" -f $buildExit)
+        if ($buildExit -ne 0) { throw ("VM-1 offline build failed with exit code {0}" -f $buildExit) }
         Write-Host ("Expected total at Plan v3 post-S10 prep: 1162 total, 0 failed outside sandbox (10 [LiveFact] skipped unless WC_RUN_LIVE_TESTS=1). Verify exact names in fresh .trx.")
     }
 
@@ -132,7 +143,9 @@ try {
             $env:WC_RUN_LIVE_TESTS = '1'
             $trxLive = Join-Path $outDir ("vm2-live-{0}.trx" -f $stamp)
             & dotnet test (Join-Path $RepoRoot 'tests\Wc.Tests\Wc.Tests.csproj') -c Release --nologo --logger ("trx;LogFileName={0}" -f [IO.Path]::GetFileName($trxLive)) --results-directory $outDir
-            Write-Host ("dotnet test live exit={0}" -f $LASTEXITCODE)
+            $liveExit = $LASTEXITCODE
+            Write-Host ("dotnet test live exit={0}" -f $liveExit)
+            if ($liveExit -ne 0) { Write-Warning ("VM-2 live tests reported failures (exit {0}); inspect {1}" -f $liveExit, $trxLive) }
         } finally {
             $env:WC_RUN_LIVE_TESTS = $prevEnv
         }

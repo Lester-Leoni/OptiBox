@@ -209,7 +209,7 @@ public static class StorageHealthService
         if (p.ValueKind == JsonValueKind.Number)
         {
             if (p.TryGetInt64(out value)) return true;
-            if (p.TryGetDouble(out var d) && double.IsFinite(d) && d is >= long.MinValue and <= long.MaxValue)
+            if (p.TryGetDouble(out var d) && double.IsFinite(d) && d >= long.MinValue && d < 9223372036854775808.0)
             { value = (long)d; return true; }
         }
         if (p.ValueKind == JsonValueKind.String)
@@ -290,6 +290,12 @@ public static class StorageHealthSummary
             {
                 Raise(StorageHealthLevel.Warning);
                 banners.Add(Loc.Tr($"Высокая температура накопителя «{name}»: {t:F0} °C — проверьте охлаждение."));
+            }
+
+            if ((r.ReadErrorsUncorrected ?? 0) > 0 || (r.WriteErrorsUncorrected ?? 0) > 0)
+            {
+                Raise(StorageHealthLevel.Warning);
+                banners.Add(Loc.Tr($"Накопитель «{name}»: обнаружены неисправимые ошибки чтения/записи ({r.ReadErrorsUncorrected ?? 0}/{r.WriteErrorsUncorrected ?? 0}) — проверьте резервную копию."));
             }
         }
 

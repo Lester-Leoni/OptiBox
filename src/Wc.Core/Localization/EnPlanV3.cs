@@ -573,5 +573,21 @@ internal static class EnPlanV3
         ("Граница версии: основной переключатель языка интерфейса остаётся RU/EN. Этот пакет проверен по тем же правилам, что и LanguagePacks.Register, но язык вашего интерфейса сейчас не изменялся.", "Version boundary: the main UI language switcher remains RU/EN. This pack was checked with the same rules as LanguagePacks.Register, but your UI language was not changed."),
         ("Проверен файл языкового пакета ", "Validated language pack file "),
         (": {0}, покрыто {1} из {2}, ошибок схемы 0.", ": {0}, covered {1} of {2}, schema errors 0."),
+
+        // Critical audit fixes (C-2): folder relocation nesting guard and move error reporting.
+        ("Целевая папка не может быть вложена в исходную папку (или содержать её).", "The target folder cannot be inside the source folder (or contain it)."),
+        ("Ошибка переноса: {0}", "Move error: {0}"),
+
+        // Major audit fixes (M-3, M-6, M-9).
+        ("Не удалось передать задания агенту по каналу связи.", "Could not send jobs to the agent over the pipe."),
+        ("очистка остановлена по таймауту агента; частичные результаты сохранены", "cleanup stopped by agent timeout; partial results kept"),
+        ("нарушена запись аудита очистки (ошибок записи: {0}, пропущено: {1})", "cleanup audit write failed (write errors: {0}, skipped: {1})"),
+        ("затирание отменено пользователем", "wipe cancelled by user"),
+        ("--confirm-token не используется вместе с --what-if (предпросмотр не требует токена).", "--confirm-token cannot be used with --what-if (preview does not require a token)."),
+
+        // Minor audit fixes (L-5, L-12, L-13).
+        ("Накопитель «{0}»: обнаружены неисправимые ошибки чтения/записи ({1}/{2}) — проверьте резервную копию.", "Drive \"{0}\": uncorrected read/write errors detected ({1}/{2}) — check your backup."),
+        ("Не удалось запустить DISM.", "Could not start DISM."),
+        ("Затирание свободного места доступно только для корня локального диска (например, C:\\).", "Free-space wipe is only available for a local drive root (for example, C:\\)."),
     ];
 }

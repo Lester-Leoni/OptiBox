@@ -516,13 +516,14 @@ public static class UsbDriveService
                     if (!string.Equals(liveDevId, expected.DeviceInstanceId, StringComparison.OrdinalIgnoreCase))
                         return (false, -1, Loc.Tr("PnP-идентификатор устройства изменился перед отключением"));
                 }
+                int lastVetoType = 0;
+                string lastVetoName = "";
                 for (var attempt = 0; attempt < 3; attempt++)
                 {
-                    if (TryRequestDeviceEject(target.PhysicalDiskNumber, out var vt, out var vn))
-                        return (true, vt, vn);
-                    Thread.Sleep(250);
+                    if (TryRequestDeviceEject(target.PhysicalDiskNumber, out lastVetoType, out lastVetoName))
+                        return (true, lastVetoType, lastVetoName);
+                    if (attempt < 2) Thread.Sleep(250);
                 }
-                _ = TryRequestDeviceEject(target.PhysicalDiskNumber, out var lastVetoType, out var lastVetoName);
                 return (false, lastVetoType, lastVetoName);
             },
             vols =>

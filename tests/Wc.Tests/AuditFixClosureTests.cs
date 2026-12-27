@@ -461,4 +461,228 @@ public sealed class AuditFixClosureTests : IDisposable
         });
         Assert.IsType<PowerPlanRevertStep>(step);
     }
+
+    [Fact]
+    public void WuaInstallResult_HandlesSuccessPartialFailureAndOverallFailure()
+    {
+        var ok = WindowsUpdateCenterService.ProcessInstallResultCore(
+            overallResultCode: 2,
+            total: 2,
+            getItemResult: i => i == 0 ? (2, "KB1") : (2, "KB2"),
+            getRebootRequired: () => true);
+        Assert.True(ok.Ok);
+        Assert.Equal(2, ok.Installed);
+        Assert.Equal(0, ok.Failed);
+        Assert.True(ok.RebootRequired);
+        Assert.Equal(2, ok.PerUpdate.Length);
+        Assert.Contains("KB1", ok.PerUpdate[0]);
+        Assert.Contains("KB2", ok.PerUpdate[1]);
+
+        var partial = WindowsUpdateCenterService.ProcessInstallResultCore(
+            overallResultCode: 3,
+            total: 2,
+            getItemResult: i => i == 0 ? (2, "KB1") : (4, "KB2"),
+            getRebootRequired: () => false);
+        Assert.False(partial.Ok);
+        Assert.Equal(1, partial.Installed);
+        Assert.Equal(1, partial.Failed);
+        Assert.False(partial.RebootRequired);
+
+        var failed = WindowsUpdateCenterService.ProcessInstallResultCore(
+            overallResultCode: 4,
+            total: 3,
+            getItemResult: _ => throw new InvalidOperationException("must not query per-item on overall failure"),
+            getRebootRequired: () => false);
+        Assert.False(failed.Ok);
+        Assert.Equal(0, failed.Installed);
+        Assert.Equal(3, failed.Failed);
+    }
+
+    [Fact]
+    public void FolderRelocate_RefusesNestedOrAncestorTarget_AndAllowsSiblingPrefix()
+    {
+        var docs = Sub("Docs");
+        var nested = Path.Combine(docs, "Sub");
+        var sibling = docs + "2";
+        Assert.True(FolderRelocationService.IsNestedPath(docs, nested));
+        Assert.True(FolderRelocationService.IsNestedPath(nested, docs));
+        Assert.False(FolderRelocationService.IsNestedPath(docs, sibling));
+
+        var setCalled = false;
+        var refusedDown = FolderRelocationService.RelocateCore(null, "documents", nested, moveFiles: true,
+            _ => docs, (_, _) => { setCalled = true; return 0; });
+        Assert.Equal(ChangeKind.Refused, refusedDown.Kind);
+        Assert.True(refusedDown.IsError);
+        Assert.False(setCalled);
+
+        var refusedUp = FolderRelocationService.RelocateCore(null, "documents", docs, moveFiles: true,
+            _ => nested, (_, _) => { setCalled = true; return 0; });
+        Assert.Equal(ChangeKind.Refused, refusedUp.Kind);
+        Assert.True(refusedUp.IsError);
+        Assert.False(setCalled);
+    }
+
+    [Fact]
+    public void DriverBackupGuard_PublishStagedExport_SignsStageOnly_AndIgnoresAttackerFileInTarget()
+    {
+        var prevKey = DriverBackupGuard.SigningKeyProvider;
+        var prevStage = DriverBackupGuard.StageBaseDirectoryOverride;
+        var target = Sub("drv-target");
+        Directory.CreateDirectory(target);
+        // Simulate an unprivileged process planting an extra file into target before export finishes.
+        File.WriteAllText(Path.Combine(target, "evil.inf"), "[Version]\nSignature=\"$Windows NT$\"\n");
+
+        var inventory = new[] { new DriverStorePackage("oem12.inf", "vendor.inf", "TestVendor", "System", "1.2.3.4", "2026-01-01") };
+        string stage = "";
+        try
+        {
+            DriverBackupGuard.SigningKeyProvider = () => Key();
+            DriverBackupGuard.StageBaseDirectoryOverride = Path.Combine(_root, "export-staging-root");
+            stage = DriverBackupGuard.CreateExportStage();
+            var pkgDir = Path.Combine(stage, "oem12.inf");
+            Directory.CreateDirectory(pkgDir);
+            File.WriteAllText(Path.Combine(pkgDir, "vendor.inf"), "[Version]\nSignature=\"$Windows NT$\"\n");
+            File.WriteAllBytes(Path.Combine(pkgDir, "driver.sys"), new byte[1024]);
+
+            Assert.True(DriverBackupGuard.TryPublishStagedExport(stage, target, out var detail, inventory), detail);
+            Assert.True(DriverBackupGuard.TryVerifyManifest(target, out var manifest, out var verifyDetail), verifyDetail);
+            Assert.Equal(Path.TrimEndingDirectorySeparator(Path.GetFullPath(target)),
+                Path.TrimEndingDirectorySeparator(Path.GetFullPath(manifest!.BackupFolder)));
+            Assert.True(DriverBackupGuard.TryVerifySpecificPackage(target, "oem12.inf", out _));
+            Assert.DoesNotContain(manifest.Files, f => f.RelativePath.Contains("evil.inf", StringComparison.OrdinalIgnoreCase));
+        }
+        finally
+        {
+            DriverBackupGuard.CleanupStage(stage);
+            DriverBackupGuard.SigningKeyProvider = prevKey;
+            DriverBackupGuard.StageBaseDirectoryOverride = prevStage;
+        }
+    }
+
+    [Fact]
+    public void ProcessSampler_IsMicrosoftSubject_RequiresExactOrganization()
+    {
+        Assert.True(ProcessSampler.IsMicrosoftSubject("CN=Microsoft Windows, O=Microsoft Corporation, L=Redmond, S=Washington, C=US"));
+        Assert.True(ProcessSampler.IsMicrosoftSubject("O=\"Microsoft Corporation\", C=US"));
+        Assert.False(ProcessSampler.IsMicrosoftSubject("CN=Not Microsoft Helper, O=Microsoft Partner Ltd, C=US"));
+        Assert.False(ProcessSampler.IsMicrosoftSubject("CN=FakeMicrosoft, O=Acme Corp, C=US"));
+        Assert.False(ProcessSampler.IsMicrosoftSubject(""));
+    }
+
+    [Fact]
+    public void SafeFileOps_ReadAllBytesNoFollowLimited_EnforcesBound()
+    {
+        var file = Path.Combine(_root, "bounded.bin");
+        File.WriteAllBytes(file, new byte[2048]);
+        Assert.Equal(2048, SafeFileOps.ReadAllBytesNoFollowLimited(file, 2048).Length);
+        Assert.Throws<IOException>(() => SafeFileOps.ReadAllBytesNoFollowLimited(file, 1024));
+    }
+
+    [Fact]
+    public void AgentHost_ComputeBatchDeadline_AndEvaluateDomainResult_HandleMalformedAndReasons()
+    {
+        // M-2: malformed CleanExecute payload must not throw out of ComputeBatchDeadline.
+        var deadline = AgentHost.ComputeBatchDeadline(TimeSpan.FromMinutes(9),
+            [(nameof(WcCapability.CleanExecute), "{not-valid-json")]);
+        Assert.Equal(TimeSpan.FromMinutes(9), deadline);
+
+        // M-6: CleanExecute timeout/audit failures and SecureWipe cancellation return truthful details.
+        var ceTimeout = JsonSerializer.Serialize(new BrokerJobs.CleanExecuteResultDto(
+            0, 0, 0, 0, [], TimedOut: true));
+        var (ok1, detail1) = AgentHost.EvaluateDomainResult(nameof(WcCapability.CleanExecute), ceTimeout);
+        Assert.False(ok1);
+        Assert.NotNull(detail1);
+        Assert.Contains("таймауту", detail1, StringComparison.OrdinalIgnoreCase);
+
+        var ceAudit = JsonSerializer.Serialize(new BrokerJobs.CleanExecuteResultDto(
+            0, 0, 0, 0, [], AuditSkipped: 1, AuditWriteFailures: 2));
+        var (ok2, detail2) = AgentHost.EvaluateDomainResult(nameof(WcCapability.CleanExecute), ceAudit);
+        Assert.False(ok2);
+        Assert.NotNull(detail2);
+        Assert.Contains("аудит", detail2, StringComparison.OrdinalIgnoreCase);
+
+        var wipeCancel = JsonSerializer.Serialize(new Wc.Core.Clean.WipeReceipt(0, 0, 0, [], Cancelled: true));
+        var (ok3, detail3) = AgentHost.EvaluateDomainResult(nameof(WcCapability.SecureWipe), wipeCancel);
+        Assert.False(ok3);
+        Assert.NotNull(detail3);
+        Assert.DoesNotContain(": 0", detail3, StringComparison.Ordinal);
+        Assert.Contains("отменено", detail3, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void InstallSnapshot_TryLoad_RejectsMismatchedTrackingId()
+    {
+        var storeDir = Sub("snap-store");
+        var store = new Wc.Core.Applications.InstallSnapshotStore(storeDir);
+        var idA = Guid.NewGuid().ToString("N");
+        var idB = Guid.NewGuid().ToString("N");
+        var snap = new Wc.Core.Applications.InstallSnapshot("s1", DateTime.UtcNow, [], [], [], [], [], [], 0, false);
+        var session = new Wc.Core.Applications.InstallTrackingSession(idA, @"C:\app\setup.exe", "signed",
+            DateTime.UtcNow.AddSeconds(-5), DateTime.UtcNow, false, snap, snap);
+        store.Save(session);
+        // Copy idA's file under idB's name to test mismatch guard.
+        File.Copy(Path.Combine(storeDir, idA + ".json"), Path.Combine(storeDir, idB + ".json"));
+        Assert.True(store.TryLoad(idA, out var loadedA, out _));
+        Assert.NotNull(loadedA);
+        Assert.False(store.TryLoad(idB, out var loadedB, out var reason));
+        Assert.Null(loadedB);
+        Assert.Contains("TrackingId", reason ?? "", StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void CliRunner_RejectsConfirmTokenWithWhatIf()
+    {
+        var opts = Wc.App.Cli.CliRunner.ParseOptions(["--preset", "safe", "--yes", "--what-if", "--confirm-token", "abc="]);
+        Assert.Null(opts.Error);
+        var err = Wc.App.Cli.CliRunner.ValidateVerbOptions("clean", opts);
+        Assert.NotNull(err);
+        Assert.Contains("--what-if", err, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void StorageHealth_Evaluate_WarnsOnUncorrectedErrors_AndFocusManifestChecksSessionAndLolbins()
+    {
+        var row = new StorageHealthRow("Disk0", "Test SSD", "SSD", "Healthy", "OK", 500_000_000_000,
+            "SN1", 0, 10, 40, 80, 1000, ReadErrorsUncorrected: 2, WriteErrorsUncorrected: 0, "");
+        var summary = StorageHealthSummary.Evaluate([row], smartPredictFailure: false);
+        Assert.Equal(StorageHealthLevel.Warning, summary.Level);
+        Assert.Contains(summary.BannerTexts, b => b.Contains("2/0", StringComparison.Ordinal));
+
+        var m = new FocusSessionManifest
+        {
+            SchemaVersion = 1,
+            SessionId = Guid.Empty,
+            PreviousPowerPlanGuid = "381b4222-f694-41f0-9685-ff5bb260df2e",
+            AppliedPowerPlanGuid = "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c",
+        };
+        Assert.False(m.Validate(out _));
+        Assert.False(FocusSessionManifest.IsAllowedAppImage(@"C:\Windows\System32\regsvr32.exe", out _));
+        Assert.False(FocusSessionManifest.IsAllowedAppImage(@"C:\Windows\System32\certutil.exe", out _));
+    }
+
+    [Fact]
+    public void HostsService_StoresBeforeAndAfterContentsSeparately_WithoutDuplication()
+    {
+        var path = Path.Combine(_root, "hosts");
+        File.WriteAllText(path, "127.0.0.1 localhost\r\n");
+        var journal = new RevertJournal(Sub("journal-hosts"), JournalMac.ForKeyProduction(Key()),
+            Path.Combine(_root, "hosts.index"));
+        var sink = new StartedJournalSink(journal);
+
+        var change = Wc.Core.Network.HostsService.Apply(sink,
+            new Wc.Core.Network.HostsActionRequest(Wc.Core.Network.HostsActionKind.Add, "127.0.0.1", "example.test"),
+            pathOverride: path);
+        Assert.Equal(ChangeKind.Change, change.Kind);
+        Assert.False(change.IsError);
+        Assert.True(journal.TryLoadSession(sink.SessionId, out var entries));
+        var entry = Assert.Single(entries);
+        var before = JsonSerializer.Deserialize<Wc.Core.Network.HostsOpData>(entry.BeforeJson)!;
+        var after = JsonSerializer.Deserialize<Wc.Core.Network.HostsOpData>(entry.AfterJson!)!;
+        Assert.NotEmpty(before.BeforeContent);
+        Assert.Empty(before.AfterContent);
+        Assert.Empty(after.BeforeContent);
+        Assert.NotEmpty(after.AfterContent);
+        Assert.Equal(RevertOutcome.Restored, change.Revert!.Revert());
+        Assert.Equal("127.0.0.1 localhost\r\n", File.ReadAllText(path));
+    }
 }

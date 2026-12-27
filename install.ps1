@@ -302,7 +302,11 @@ if ($Uninstall) {
     # Remove our scheduled task BEFORE deleting the executable; never report a clean
     # uninstall while a task still points at OptiBox. If absent, no change is needed.
     $existingTasks = @()
-    try { $existingTasks = @(Get-ScheduledTask -TaskName 'OptiBox Maintenance' -TaskPath '\OptiBox\' -ErrorAction SilentlyContinue) } catch { $existingTasks = @() }
+    try { $existingTasks = @(Get-ScheduledTask -TaskName 'OptiBox Maintenance' -TaskPath '\OptiBox\' -ErrorAction SilentlyContinue) }
+    catch {
+        Write-Warning "Could not query scheduled task '\OptiBox\OptiBox Maintenance': $($_.Exception.Message)"
+        $existingTasks = @()
+    }
     if ($existingTasks.Count -gt 0) {
         Unregister-ScheduledTask -TaskName 'OptiBox Maintenance' -TaskPath '\OptiBox\' -Confirm:$false -ErrorAction Stop
         $remainingTasks = @(Get-ScheduledTask -TaskName 'OptiBox Maintenance' -TaskPath '\OptiBox\' -ErrorAction SilentlyContinue)
