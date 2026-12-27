@@ -59,6 +59,52 @@ OptiBox открывается в **простом режиме** («Обслу�
   - **Портативная сборка** (`-Portable`): self-contained single-file исполняемый файл (включает .NET).
 - **Сборка из исходников:** .NET 10 SDK (закреплён в `global.json` на `10.0.404` с `rollForward: latestPatch`) и Windows PowerShell 5.1.
 
+## Справочник CLI и использование из AI-агента
+
+У OptiBox есть локальный консольный режим (`OptiBox.exe --cli ...`), управляемый флагом `FeatureFlags.EnableCli` (включён по умолчанию; выключение возвращает код `3` и JSON с текстом `CLI отключён в настройках (EnableCli).`). Команда `--cli contract` выводит живой самоописывающийся JSON-контракт всех verb и всех 45 capability брокера.
+
+| Verb | Назначение | Меняет ОС/файлы? |
+|---|---|---|
+| `status` | Загрузка ОЗУ/ЦП и сведения о дисках | Нет |
+| `scan [--preset …] [--rules …]` | Сухой расчёт плана очистки в байтах | Нет |
+| `clean …` | Очистка (`--what-if` предпросмотр, по умолчанию Корзина; `--permanent` только с `--elevate`) | Да |
+| `maintenance run --preset safe --yes` | Пресет планового обслуживания | Да |
+| `updates check` | Проверка предложений Windows Update и WinGet | Нет |
+| `drivers inventory` / `drivers export --out <dir> --yes` | Список драйверов / бэкап с HMAC-манифестом вне `Windows` | `export` создаёт файлы копии (UAC) |
+| `config export` / `config import` | Экспорт / предпросмотр и импорт профиля настроек | `import` да |
+| `journal verify --in <file.proof.json>` / `journal list [--limit N]` | Проверка чека по схеме и SHA-256 / список метаданных сессий | Нет |
+| `contract` | Живой контракт verb и 45 capability | Нет |
+| `repair status` | Read-only диагностика dirty-bit и minidump (без SFC/DISM/CHKDSK) | Нет |
+
+**Ловушка WinExe и кодов возврата в Windows PowerShell 5.1:** `OptiBox.exe` собран как GUI-приложение (`WinExe`), поэтому вызов через `& $exe` в PS 5.1 может искажать `$LASTEXITCODE`. Вызывайте через `ProcessStartInfo` (тот же подход, что в `build.ps1`):
+
+```powershell
+$psi = [System.Diagnostics.ProcessStartInfo]::new()
+$psi.FileName = $env:OPTIBOX_EXE
+$psi.Arguments = '--cli contract'
+$psi.UseShellExecute = $false
+$psi.RedirectStandardOutput = $true
+$psi.RedirectStandardError = $true
+$psi.StandardOutputEncoding = [Text.Encoding]::UTF8
+$psi.StandardErrorEncoding = [Text.Encoding]::UTF8
+$p = [Diagnostics.Process]::Start($psi)
+try {
+    $outTask = $p.StandardOutput.ReadToEndAsync()
+    $errTask = $p.StandardError.ReadToEndAsync()
+    $null = $p.WaitForExit(120000)
+    $stdout = $outTask.GetAwaiter().GetResult()
+    $exitCode = $p.ExitCode   # читаем ExitCode процесса, а не $LASTEXITCODE
+} finally { $p.Dispose() }
+```
+
+### Использование OptiBox из AI-агента (WorkBuddy, Claude Code, Codex, Cursor)
+
+В репозитории лежит собственный MIT-скилл (clean-room) в папке **`skills/optibox-maintenance/`**. Он хранится **только в Git**: установщик OptiBox **никогда не копирует** его в домашние папки и конфиги других программ.
+
+- **Установка вручную (явное действие пользователя):** скопируйте папку `skills/optibox-maintenance` в папку скиллов вашего агента — например `~/.workbuddy-ai/skills/optibox-maintenance` для WorkBuddy AI или стандартную папку `skills/` Claude Code, Codex, Cursor.
+- **Условия работы:** агент должен иметь **локальный shell на этой же Windows-машине** (не облачную песочницу без доступа к диску), а переменная `OPTIBOX_EXE` (или явный путь от пользователя) указывает на `OptiBox.exe`. Агент не должен угадывать путь или скачивать бинарник.
+- **Модель безопасности скилла:** начинает с `--cli status` и `--cli contract`; перед любой очисткой запускает `--what-if` и показывает человеку план; **никогда** не передаёт `--permanent` и не ставит `--yes` молча. Рекомендуемый безопасный путь — `--request-token` (возвращает `requestHash` со `status: "token_required"` и exit `2` без удаления) → человек открывает в OptiBox «Центр Windows → Автоматизация и уведомления → Агентский доступ» и выдаёт одноразовый токен на 5 минут (на диске остаётся только его SHA-256 в DPAPI, токен поглощается один раз, при ошибке хранилища — fail-closed) → повтор команды с теми же параметрами и `--yes --confirm-token <токен>`. Скилл запрещает обходить отказы OptiBox ручными командами `reg delete`, `takeown` или остановкой служб.
+
 ## Сборка из исходников
 
 ```powershell

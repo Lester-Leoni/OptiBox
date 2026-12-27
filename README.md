@@ -59,6 +59,52 @@ A toggle in the top bar switches to **Advanced mode** (remembered between runs):
   - **Portable build** (`-Portable`): self-contained single-file executable (bundles .NET).
 - **Building from source:** .NET 10 SDK (pinned via `global.json` to `10.0.404` with `latestPatch` roll-forward) and Windows PowerShell 5.1.
 
+## CLI reference and AI agent usage
+
+OptiBox has a local headless CLI (`OptiBox.exe --cli ...`) guarded by `FeatureFlags.EnableCli` (enabled by default; disabling it returns exit code `3`). Run `--cli contract` for the live self-describing JSON contract of all verbs and all 45 broker capabilities.
+
+| Verb | Purpose | Mutating? |
+|---|---|---|
+| `status` | System load, RAM/commit and drive summary | No |
+| `scan [--preset …] [--rules …]` | Dry cleaning scan and byte totals | No |
+| `clean …` | Cleaning (`--what-if` preview, Recycle Bin default; `--permanent` only with `--elevate`) | Yes |
+| `maintenance run --preset safe --yes` | Scheduled maintenance preset | Yes |
+| `updates check` | Windows Update + WinGet offers | No |
+| `drivers inventory` / `drivers export --out <dir> --yes` | Driver list / manifest-backed backup outside `Windows` | `export` writes backups (UAC) |
+| `config export` / `config import` | Settings profile export / previewed import | `import` yes |
+| `journal verify --in <file.proof.json>` / `journal list [--limit N]` | Verify proof SHA-256/schema / list journal metadata | No |
+| `contract` | Live JSON contract of verbs and 45 capabilities | No |
+| `repair status` | Read-only dirty-bit/minidump diagnostic status | No |
+
+**WinExe exit codes on Windows PowerShell 5.1:** `OptiBox.exe` is a GUI-subsystem binary; in PS 5.1 use `ProcessStartInfo` (as in `build.ps1`) rather than `& $exe` to read the real exit code:
+
+```powershell
+$psi = [System.Diagnostics.ProcessStartInfo]::new()
+$psi.FileName = $env:OPTIBOX_EXE
+$psi.Arguments = '--cli contract'
+$psi.UseShellExecute = $false
+$psi.RedirectStandardOutput = $true
+$psi.RedirectStandardError = $true
+$psi.StandardOutputEncoding = [Text.Encoding]::UTF8
+$psi.StandardErrorEncoding = [Text.Encoding]::UTF8
+$p = [Diagnostics.Process]::Start($psi)
+try {
+    $outTask = $p.StandardOutput.ReadToEndAsync()
+    $errTask = $p.StandardError.ReadToEndAsync()
+    $null = $p.WaitForExit(120000)
+    $stdout = $outTask.GetAwaiter().GetResult()
+    $exitCode = $p.ExitCode
+} finally { $p.Dispose() }
+```
+
+### Using OptiBox from an AI agent (WorkBuddy, Claude Code, Codex, Cursor)
+
+The repository ships a clean-room, MIT-licensed Agent Skill in **`skills/optibox-maintenance/`** (tracked in Git only — OptiBox's installer never copies it into user profile folders):
+
+- **Manual install (user action):** copy the `skills/optibox-maintenance` folder into your agent host's skills directory — e.g. `~/.workbuddy-ai/skills/optibox-maintenance` for WorkBuddy AI, or the documented `skills/` folder of Claude Code, Codex or Cursor.
+- **Requirements:** the agent host must execute shell commands **locally on the Windows PC** (not inside a cloud sandbox without local filesystem access), and `OPTIBOX_EXE` (or an explicit path from the user) must point to `OptiBox.exe`.
+- **Safety model enforced by the skill:** start from `--cli status` and `--cli contract`; always preview cleaning with `--what-if` and show the plan to the user; **never** use `--permanent` and never add `--yes` silently. Recommended protected clean uses `--request-token` (returns `requestHash` with exit `2` and `status: "token_required"`), explicit human approval in OptiBox GUI under **Windows Center → Automation → Agent access** (issuing a 5-minute, single-use token), then `--yes --confirm-token <token>` with the exact same parameters. Tokens store only SHA-256(token) in a DPAPI-protected file, are consumed atomically on first use and fail closed on storage errors. Never bypass OptiBox refusals with manual `reg delete`, `takeown` or service stops.
+
 ## Build from source
 
 ```powershell

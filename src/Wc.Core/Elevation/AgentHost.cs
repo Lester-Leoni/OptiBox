@@ -1447,7 +1447,7 @@ public static class AgentHost
     {
         var sys = Environment.SystemDirectory;
         var drive = (Path.GetPathRoot(sys) ?? @"C:\").TrimEnd('\\');
-        if (p.Op == "WuRepair")
+        if (p.Op == BrokerOperationSets.OsRepairWu)
         {
             var dismExe = Path.Combine(sys, "dism.exe");
             var sfcExe = Path.Combine(sys, "sfc.exe");
@@ -1484,10 +1484,10 @@ public static class AgentHost
         }
         var (exe, args) = p.Op switch
         {
-            "SfcScan" => (Path.Combine(sys, "sfc.exe"), new[] { "/scannow" }),
-            "DismScanHealth" => (Path.Combine(sys, "dism.exe"), new[] { "/Online", "/Cleanup-Image", "/ScanHealth" }),
-            "DismRestoreHealth" => (Path.Combine(sys, "dism.exe"), new[] { "/Online", "/Cleanup-Image", "/RestoreHealth" }),
-            "ChkdskScan" => (Path.Combine(sys, "chkdsk.exe"), new[] { drive, "/scan" }),
+            BrokerOperationSets.OsRepairSfc => (Path.Combine(sys, "sfc.exe"), new[] { "/scannow" }),
+            BrokerOperationSets.OsRepairDismScan => (Path.Combine(sys, "dism.exe"), new[] { "/Online", "/Cleanup-Image", "/ScanHealth" }),
+            BrokerOperationSets.OsRepairDismRestore => (Path.Combine(sys, "dism.exe"), new[] { "/Online", "/Cleanup-Image", "/RestoreHealth" }),
+            BrokerOperationSets.OsRepairChkdsk => (Path.Combine(sys, "chkdsk.exe"), new[] { drive, "/scan" }),
             _ => throw new InvalidOperationException(Loc.Tr("Неизвестная операция ремонта ОС.")),
         };
         if (!File.Exists(exe))

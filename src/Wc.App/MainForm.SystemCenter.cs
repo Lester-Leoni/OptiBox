@@ -886,6 +886,7 @@ public sealed partial class MainForm
         _sysNotifyUpdates = new WcCheckBox { Text = Loc.Tr("Уведомлять о доступных обновлениях"), AutoSize = true, Checked = _settings.NotifyUpdates };
         _sysNotifyUpdates.CheckedChanged += (_, _) => { _settings.NotifyUpdates = _sysNotifyUpdates.Checked; SaveSettings(); };
         body.Controls.Add(MakeButtonRow(_sysNotifyLowDisk, _sysNotifyUpdates));
+        body.Controls.Add(BuildAgentTokenPanel());
         return card;
     }
 

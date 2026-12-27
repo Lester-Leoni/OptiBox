@@ -21,6 +21,25 @@ internal static class CliRunner
 {
     private const int ExitOk = 0, ExitError = 1, ExitUsage = 2, ExitDisabled = 3;
 
+    private static readonly HashSet<string> EmptyOptionKeys = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Single source of truth for allowed option keys per CLI verb — used by both
+    /// ValidateVerbOptions and CliContract (guarded by a synchronization unit test).</summary>
+    internal static readonly IReadOnlyDictionary<string, HashSet<string>> VerbOptionKeys =
+        new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["status"] = new(StringComparer.OrdinalIgnoreCase),
+            ["scan"] = new(StringComparer.OrdinalIgnoreCase) { "preset", "rules" },
+            ["clean"] = new(StringComparer.OrdinalIgnoreCase) { "preset", "rules", "what-if", "yes", "elevate", "permanent", "request-token", "confirm-token" },
+            ["maintenance"] = new(StringComparer.OrdinalIgnoreCase) { "preset", "rules", "what-if", "yes", "elevate", "permanent", "request-token", "confirm-token" },
+            ["updates"] = new(StringComparer.OrdinalIgnoreCase),
+            ["drivers"] = new(StringComparer.OrdinalIgnoreCase) { "out", "yes" },
+            ["config"] = new(StringComparer.OrdinalIgnoreCase) { "out", "in", "yes" },
+            ["journal"] = new(StringComparer.OrdinalIgnoreCase) { "in", "expect-sha256", "limit" },
+            ["contract"] = new(StringComparer.OrdinalIgnoreCase),
+            ["repair"] = new(StringComparer.OrdinalIgnoreCase),
+        };
+
     private static readonly JsonSerializerOptions JsonOut = new()
     {
         WriteIndented = true,
@@ -56,7 +75,7 @@ internal static class CliRunner
         if (opts.Error is null) opts.Error = ValidateVerbOptions(verb, opts);
         if (opts.Error is not null)
         {
-            Write(new { ok = false, error = opts.Error });
+            Write(new { ok = false, status = "usage_error", error = opts.Error });
             return ExitUsage;
         }
 
@@ -72,9 +91,13 @@ internal static class CliRunner
                 "updates" when opts.Positionals.FirstOrDefault() == "check" => CmdUpdatesCheck(),
                 "updates" => Usage(Loc.Tr("Использование: --cli updates check")),
                 "drivers" when opts.Positionals.FirstOrDefault() == "inventory" => CmdDriversInventory(),
-                "drivers" => Usage(Loc.Tr("Использование: --cli drivers inventory")),
+                "drivers" when opts.Positionals.FirstOrDefault() == "export" => CmdDriversExport(opts),
+                "drivers" => Usage(Loc.Tr("Использование: --cli drivers inventory | drivers export --out <dir> --yes")),
                 "config" => CmdConfig(settings, opts),
+                "journal" when opts.Positionals.FirstOrDefault() == "list" => CmdJournalList(opts),
                 "journal" => CmdJournalVerify(opts),
+                "contract" => CmdContract(),
+                "repair" when opts.Positionals.FirstOrDefault() == "status" => CmdRepairStatus(),
                 "help" or "--help" or "-h" => Help(),
                 _ => Usage(Loc.Tr($"Неизвестная команда: {verb}")),
             };
@@ -109,6 +132,13 @@ internal static class CliRunner
         "  --cli config export --out <file.json>\n" +
         "  --cli config import <file.json> [--yes]\n" +
         "  --cli journal verify --in <file.proof.json> [--expect-sha256 <64hex>]\n" +
+        "  --cli journal list [--limit N]\n" +
+        "  --cli contract\n" +
+        "  --cli repair status\n" +
+        "  --cli drivers export --out <dir> [--yes]\n" +
+        "  --cli clean --preset <p> [--rules id1,id2] --request-token   (prints requestHash without --yes)\n" +
+        "  --cli clean --preset <p> [--rules id1,id2] --yes --confirm-token <base64>\n" +
+        "Statuses: ok, failed, partial, needs_confirmation, token_required, token_invalid, usage_error.\n" +
         "Exit codes: 0 ok, 1 error, 2 usage/confirmation required, 3 disabled.");
 
     private static int CmdStatus(AppSettings settings)
@@ -163,6 +193,31 @@ internal static class CliRunner
         var permanent = opts.Has("permanent");
         if (permanent && !elevate)
             return Usage(Loc.Tr("Постоянное удаление (--permanent) выполняется только через агента с точкой восстановления: добавьте --elevate."));
+        var requestHash = CliConfirmationService.ComputeCleanRequestHash(preset, opts.Get("rules"), elevate, permanent, whatIf, opts.Positionals, verb);
+        if (opts.Has("request-token"))
+        {
+            Write(new
+            {
+                ok = false,
+                status = "token_required",
+                requestHash,
+                instruction = Loc.Tr("В открытом окне OptiBox → «Центр Windows → Автоматизация и уведомления» выберите те же параметры, сверьте хеш и выдайте одноразовый токен на 5 минут. Затем повторите ту же команду с --yes --confirm-token <токен>."),
+            });
+            return ExitUsage;
+        }
+        if (opts.Has("confirm-token"))
+        {
+            bool tokenOk;
+            string tokenReason;
+            try { tokenOk = new CliConfirmationService().TryConsume(opts.Get("confirm-token"), requestHash, DateTime.UtcNow, out tokenReason); }
+            catch (Exception ex) { tokenOk = false; tokenReason = "token-store-fail-closed:" + ex.GetType().Name; }
+            if (!tokenOk)
+            {
+                Write(new { ok = false, status = "token_invalid", error = Loc.Tr("Одноразовый токен отклонён: ") + tokenReason });
+                return ExitError;
+            }
+            yes = true;
+        }
         if (elevate) return CmdCleanElevated(settings, preset, opts.Get("rules"), whatIf, yes, permanent, verb);
         var (rules, ruleError, excludedAdminRules) = ResolveRules(CleanRuleStore.LoadEmbedded().Entries,
             preset, opts.Get("rules"), nonElevatedClean: true);
@@ -191,12 +246,12 @@ internal static class CliRunner
         }
         if (!yes)
         {
-            Write(new { ok = false, error = Loc.Tr("Для изменения системы требуется подтверждение --yes. Используйте --what-if, чтобы увидеть план без изменений."), plan });
+            Write(new { ok = false, status = "needs_confirmation", error = Loc.Tr("Для изменения системы требуется подтверждение --yes. Используйте --what-if, чтобы увидеть план без изменений."), plan });
             return ExitUsage;
         }
         if (scan.Items.Count == 0)
         {
-            Write(new { ok = true, verb, preset, deleted = 0, recycledBytes = 0, detail = Loc.Tr("Нечего очищать.") });
+            Write(new { ok = true, status = "ok", verb, preset, deleted = 0, recycledBytes = 0, detail = Loc.Tr("Нечего очищать.") });
             return ExitOk;
         }
         var receipt = engine.Clean(scan, rules, scan.Items.Select(i => i.Id), DeleteMode.Recycle, settings.Exclusions);
@@ -208,6 +263,7 @@ internal static class CliRunner
         Write(new
         {
             ok,
+            status = ok ? "ok" : (moved > 0 ? "partial" : "failed"),
             verb,
             preset,
             planned = scan.Items.Count,
@@ -246,7 +302,7 @@ internal static class CliRunner
             JsonSerializer.Serialize(new BrokerJobs.CleanAnalyzePayload(ruleIds, settings.Exclusions)));
         if (!whatIf && !yes)
         {
-            Write(new { ok = false, error = Loc.Tr("Для изменения системы требуется подтверждение --yes. Используйте --what-if, чтобы увидеть план без изменений.") });
+            Write(new { ok = false, status = "needs_confirmation", error = Loc.Tr("Для изменения системы требуется подтверждение --yes. Используйте --what-if, чтобы увидеть план без изменений.") });
             return ExitUsage;
         }
         if (whatIf)
@@ -288,7 +344,7 @@ internal static class CliRunner
         }
         if (scan.ItemCount == 0 && batch.Ok)
         {
-            Write(new { ok = true, verb, preset, elevated = true, deleted = 0, detail = Loc.Tr("Нечего очищать.") });
+            Write(new { ok = true, status = "ok", verb, preset, elevated = true, deleted = 0, detail = Loc.Tr("Нечего очищать.") });
             return ExitOk;
         }
         if (batch.Ok) ScheduledMaintenanceService.RecordRun(preset, receipt.Deleted, receipt.RecycledBytes);
@@ -296,6 +352,7 @@ internal static class CliRunner
         Write(new
         {
             ok = cleanOk,
+            status = cleanOk ? "ok" : (receipt.Deleted > 0 ? "partial" : "failed"),
             verb,
             preset,
             elevated = true,
@@ -413,44 +470,132 @@ internal static class CliRunner
     /// <summary>Pure per-verb option and positional contract (no silent --rules or typo acceptance).</summary>
     internal static string? ValidateVerbOptions(string verb, Options o)
     {
-        var allowed = verb switch
-        {
-            "scan" => new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "preset", "rules" },
-            "clean" or "maintenance" => new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "preset", "rules", "what-if", "yes", "elevate", "permanent" },
-            "config" => new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "out", "in", "yes" },
-            "journal" => new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "in", "expect-sha256", "limit" },
-            _ => new HashSet<string>(StringComparer.OrdinalIgnoreCase),
-        };
+        var allowed = VerbOptionKeys.TryGetValue(verb, out var set) ? set : EmptyOptionKeys;
         foreach (var (key, value) in o.Values)
         {
             if (!allowed.Contains(key)) return Loc.Tr($"Неизвестный или неподдерживаемый параметр для «{verb}»: --{key}");
-            if (key is "what-if" or "yes" or "elevate" or "permanent" && value is not null)
+            if (key is "what-if" or "yes" or "elevate" or "permanent" or "request-token" && value is not null)
                 return Loc.Tr($"Флаг --{key} не принимает значения.");
         }
+
+        if (verb is "clean" or "maintenance")
+        {
+            if (o.Has("request-token") && o.Has("yes")) return Loc.Tr("--request-token несовместим с --yes (токен сам заменяет подтверждение).");
+            if (o.Has("request-token") && o.Has("what-if")) return Loc.Tr("--request-token используется только для реального запуска без --what-if.");
+            if (o.Has("confirm-token") && string.IsNullOrWhiteSpace(o.Get("confirm-token"))) return Loc.Tr("--confirm-token требует значение (base64).");
+            if (o.Has("confirm-token") && !o.Has("yes")) return Loc.Tr("--confirm-token передаётся вместе с --yes.");
+        }
+
         switch (verb)
         {
             case "maintenance" when !(o.Positionals.Count == 1 && o.Positionals[0] == "run"):
             case "updates" when !(o.Positionals.Count == 1 && o.Positionals[0] == "check"):
-            case "drivers" when !(o.Positionals.Count == 1 && o.Positionals[0] == "inventory"):
                 return Loc.Tr("Некорректные аргументы подкоманды.");
-            case "status" or "scan" or "clean" when o.Positionals.Count != 0:
+            case "drivers":
+            {
+                var action = o.Positionals.FirstOrDefault();
+                if (action is not ("inventory" or "export") || o.Positionals.Count != 1)
+                    return Loc.Tr("Используйте drivers inventory или drivers export --out <dir> [--yes].");
+                if (action == "inventory" && (o.Has("out") || o.Has("yes")))
+                    return Loc.Tr("Для drivers inventory не требуются --out или --yes.");
+                if (action == "export")
+                {
+                    var plan = ValidateDriversExportCommand(o);
+                    if (!plan.ValidForm) return plan.Error ?? Loc.Tr("Некорректные параметры drivers export.");
+                }
+                break;
+            }
+            case "status" or "scan" or "clean" or "contract" when o.Positionals.Count != 0:
                 return Loc.Tr("Лишние позиционные аргументы для команды.");
             case "config":
-                var action = o.Positionals.FirstOrDefault();
-                if (action is not ("export" or "import")) return Loc.Tr("Используйте config export или config import.");
-                if (action == "export" && o.Positionals.Count != 1) return Loc.Tr("Укажите выходной файл через --out <file.json>.");
-                if (action == "import" && o.Positionals.Count > 2) return Loc.Tr("Лишние позиционные аргументы для config import.");
+                var cAction = o.Positionals.FirstOrDefault();
+                if (cAction is not ("export" or "import")) return Loc.Tr("Используйте config export или config import.");
+                if (cAction == "export" && o.Positionals.Count != 1) return Loc.Tr("Укажите выходной файл через --out <file.json>.");
+                if (cAction == "import" && o.Positionals.Count > 2) return Loc.Tr("Лишние позиционные аргументы для config import.");
                 break;
             case "journal":
-                if (!(o.Positionals.Count == 1 && o.Positionals[0] == "verify")) return Loc.Tr("Поддерживается только подкоманда journal verify.");
+                if (o.Has("limit") && (!int.TryParse(o.Get("limit"), out var lim) || lim is < 1 or > 100))
+                    return Loc.Tr("--limit должен быть целым числом от 1 до 100.");
+                if (o.Positionals.Count != 1) return Loc.Tr("Укажите подкоманду journal verify или journal list.");
+                if (o.Positionals[0] == "list")
+                {
+                    if (o.Has("in") || o.Has("expect-sha256")) return Loc.Tr("--in и --expect-sha256 не применяются к journal list.");
+                    break;
+                }
+                if (o.Positionals[0] != "verify") return Loc.Tr("Поддерживаются только journal verify и journal list.");
                 if (string.IsNullOrWhiteSpace(o.Get("in"))) return Loc.Tr("Укажите файл чека через --in <file.proof.json>.");
                 if (o.Has("expect-sha256") && !ProofReportVerifier.IsHex64(o.Get("expect-sha256")))
                     return Loc.Tr("--expect-sha256 должен содержать ровно 64 hex-символа.");
-                if (o.Has("limit") && (!int.TryParse(o.Get("limit"), out var lim) || lim is < 1 or > 100))
-                    return Loc.Tr("--limit должен быть целым числом от 1 до 100.");
+                break;
+            case "repair":
+                if (!(o.Positionals.Count == 1 && o.Positionals[0] == "status")) return Loc.Tr("Поддерживается только read-only команда repair status.");
                 break;
         }
         return null;
+    }
+
+    internal sealed record DriversExportPlan(bool Ok, string Status, string? OutDir, string? Error,
+        int ExitCode, bool ValidForm);
+
+    /// <summary>Pure validation for drivers export — never touches broker. Without --yes it
+    /// returns status "needs_confirmation" (ValidForm stays true so ValidateVerbOptions accepts form).</summary>
+    internal static DriversExportPlan ValidateDriversExportCommand(Options o)
+    {
+        var outArg = o.Get("out");
+        if (string.IsNullOrWhiteSpace(outArg))
+            return new DriversExportPlan(false, "usage_error", null, Loc.Tr("Укажите папку экспорта через --out <dir>."), ExitUsage, false);
+        if (!Path.IsPathFullyQualified(outArg) || outArg.StartsWith(@"\\", StringComparison.Ordinal))
+            return new DriversExportPlan(false, "usage_error", null, Loc.Tr("Папка экспорта должна быть абсолютным локальным путём (не UNC)."), ExitUsage, false);
+        string full;
+        try { full = Path.GetFullPath(outArg); } catch { return new DriversExportPlan(false, "usage_error", null, Loc.Tr("Некорректный путь папки экспорта."), ExitUsage, false); }
+        var root = Path.TrimEndingDirectorySeparator(Path.GetPathRoot(full) ?? "");
+        if (root.Length == 0 || string.Equals(Path.TrimEndingDirectorySeparator(full), root, StringComparison.OrdinalIgnoreCase))
+            return new DriversExportPlan(false, "usage_error", null, Loc.Tr("Нельзя экспортировать драйверы прямо в корень тома."), ExitUsage, false);
+        if (!DriverBackupGuard.IsOutsideWindows(full, out var winWhy))
+            return new DriversExportPlan(false, "usage_error", null, winWhy, ExitUsage, false);
+
+        if (!o.Has("yes"))
+            return new DriversExportPlan(false, "needs_confirmation",
+                full, Loc.Tr("Экспорт драйверов создаёт резервную копию через UAC и требует явного подтверждения --yes."), ExitUsage, true);
+        return new DriversExportPlan(true, "ready", full, null, ExitOk, true);
+    }
+
+    private static int CmdDriversExport(Options o)
+    {
+        var plan = ValidateDriversExportCommand(o);
+        if (!plan.ValidForm) return Usage(plan.Error ?? Loc.Tr("Ошибка аргументов drivers export."));
+        if (plan.Status == "needs_confirmation")
+        {
+            Write(new { ok = false, status = "needs_confirmation", error = plan.Error });
+            return ExitUsage;
+        }
+        var exe = Environment.ProcessPath;
+        if (string.IsNullOrWhiteSpace(exe) || !File.Exists(exe))
+        {
+            Write(new { ok = false, status = "failed", error = Loc.Tr("Не найден исполняемый файл OptiBox.exe.") });
+            return ExitError;
+        }
+        var payload = new BrokerJobs.DriverMaintenancePayload("export", plan.OutDir);
+        var batch = BrokerJobRunner.RunJobs(exe, [new BrokerJobRunner.JobRequest(WcCapability.ExportDrivers, JsonSerializer.Serialize(payload))]);
+        var dto = BrokerResponse.Parse<BrokerJobs.SimpleResultDto>(batch.ResultJson);
+        var ok = batch.Ok && (dto?.Ok ?? false);
+        Write(new { ok, status = ok ? "ok" : "failed", detail = dto?.Detail ?? batch.Error ?? Loc.Tr("Экспорт драйверов не подтверждён.") });
+        return ok ? ExitOk : ExitError;
+    }
+
+    private static int CmdContract()
+    {
+        Write(new
+        {
+            ok = true,
+            status = "ok",
+            schema = 1,
+            optiboxVersion = System.Reflection.Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? "3.0.0",
+            requiresElevation = false,
+            cli = CliContract.GetVerbs(),
+            capabilities = Wc.Core.Elevation.CapabilityContractCatalog.GetAll(),
+        });
+        return ExitOk;
     }
 
     private static int CmdJournalVerify(Options o)
@@ -469,6 +614,56 @@ internal static class CliRunner
             errors = res.Errors,
         });
         return ok ? ExitOk : ExitError;
+    }
+
+    private static int CmdJournalList(Options o)
+    {
+        var limit = 20;
+        if (o.Has("limit")) int.TryParse(o.Get("limit"), out limit);
+        limit = Math.Clamp(limit, 1, 100);
+        var reader = new RevertJournal(mac: JournalMac.Unsigned());
+        var listing = reader.ListSessionsDetailed();
+        var rows = listing.Sessions.Take(limit).Select(s =>
+        {
+            var canRevert = s.EntryCount > 0 && reader.TryLoadSessionForDisplay(s.SessionId, out var entries, out _)
+                && entries.Any(e => !string.IsNullOrWhiteSpace(e.BeforeJson));
+            return new
+            {
+                sessionId = s.SessionId,
+                createdUtc = s.StartedUtc,
+                startedUtc = s.StartedUtc,
+                itemCount = s.EntryCount,
+                canRevert,
+            };
+        }).ToArray();
+        Write(new { ok = true, status = "ok", limit, count = rows.Length, sessions = rows });
+        return ExitOk;
+    }
+
+    private static int CmdRepairStatus()
+    {
+        try
+        {
+            var s = OsRepairStatusService.Read();
+            Write(new
+            {
+                ok = true,
+                status = "ok",
+                dirty = s.Dirty,
+                dirtyError = s.Error,
+                dirtyDetail = s.Error,
+                disks = s.Disks,
+                minidumpCount = s.Minidumps.Length,
+                minidumps = s.Minidumps.Take(50).ToArray(),
+                recentErrorCount = s.RecentErrors.Length,
+            });
+            return ExitOk;
+        }
+        catch (Exception ex)
+        {
+            Write(new { ok = false, status = "failed", error = ex.Message });
+            return ExitError;
+        }
     }
 
     /// <summary>Pure rule selection: explicit --rules resolve exact catalog IDs independently of
@@ -524,7 +719,7 @@ internal static class CliRunner
             string? value = null;
             var eq = name.IndexOf('=');
             if (eq >= 0) { value = name[(eq + 1)..]; name = name[..eq]; }
-            else if (name is "out" or "in" or "preset" or "rules" or "expect-sha256" or "limit")
+            else if (name is "out" or "in" or "preset" or "rules" or "expect-sha256" or "limit" or "confirm-token")
             {
                 if (i + 1 >= args.Length) { o.Error = Loc.Tr($"Параметр --{name} требует значения."); return o; }
                 value = args[++i];

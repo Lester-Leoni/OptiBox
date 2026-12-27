@@ -512,7 +512,7 @@ public static class DriverBackupGuard
         return full;
     }
 
-    internal static bool IsOutsideWindows(string fullPath, out string detail)
+    public static bool IsOutsideWindows(string fullPath, out string detail)
     {
         var win = Path.TrimEndingDirectorySeparator(Environment.GetFolderPath(Environment.SpecialFolder.Windows));
         if (win.Length > 0 && (fullPath.Equals(win, StringComparison.OrdinalIgnoreCase) ||
