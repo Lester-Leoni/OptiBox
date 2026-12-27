@@ -138,6 +138,8 @@ public sealed class FeatureFlagsSettings
     public bool EnableSysprep { get; set; }
     /// <summary>Plan v3 S6: Focus Session (power plan + task pause + gentle close). Off by default.</summary>
     public bool EnableFocusSession { get; set; }
+    /// <summary>Plan v3 S7: Install Snapshot Diff tracking. Off by default.</summary>
+    public bool EnableInstallSnapshot { get; set; }
 
     public FeatureFlagsSettings Normalized() => new()
     {
@@ -148,6 +150,7 @@ public sealed class FeatureFlagsSettings
         EnableOptionalFeatures = EnableOptionalFeatures,
         EnableSysprep = EnableSysprep,
         EnableFocusSession = EnableFocusSession,
+        EnableInstallSnapshot = EnableInstallSnapshot,
     };
 }
 

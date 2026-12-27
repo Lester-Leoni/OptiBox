@@ -75,6 +75,7 @@ public sealed partial class MainForm
         stack.Controls.Add(BuildDiskCard());
         stack.Controls.Add(BuildStorageHealthCard());
         stack.Controls.Add(BuildFocusSessionCard());
+        stack.Controls.Add(BuildInstallSnapshotCard());
         stack.Controls.Add(BuildProcessesCard());
         stack.Controls.Add(BuildCleanupExtrasCard());
         stack.Controls.Add(BuildDriversCard());
@@ -776,6 +777,7 @@ public sealed partial class MainForm
             if (importedFlags.EnableOptionalFeatures && !_settings.FeatureFlags.EnableOptionalFeatures) newlyEnabledRisks.Add("EnableOptionalFeatures");
             if (importedFlags.EnableSysprep && !_settings.FeatureFlags.EnableSysprep) newlyEnabledRisks.Add("EnableSysprep");
             if (importedFlags.EnableFocusSession && !_settings.FeatureFlags.EnableFocusSession) newlyEnabledRisks.Add("EnableFocusSession");
+            if (importedFlags.EnableInstallSnapshot && !_settings.FeatureFlags.EnableInstallSnapshot) newlyEnabledRisks.Add("EnableInstallSnapshot");
             if (newlyEnabledRisks.Count > 0 && !OnUi(() => ConfirmHomeAction(
                 Loc.Tr("Профиль дополнительно включает рискованные возможности: ") + string.Join(", ", newlyEnabledRisks) +
                 Environment.NewLine + Loc.Tr("Явно разрешить их включение?"))))

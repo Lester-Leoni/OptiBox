@@ -168,6 +168,12 @@ public static class UserCleanerImportService
         { reason = "not a user rule"; return null; }
         if (rule.Id.Length > 80 || rule.Paths is not { Count: > 0 } || rule.Paths.Count > 200)
         { reason = "bad shape"; return null; }
+
+        // Plan v3 S7: narrowly-scoped literal-path branch for verified NEW install-leftover folders.
+        // Only this exact prefix may use a literal absolute path and keep MinAgeDays = 0; every
+        // path is re-checked against DeletionPathPolicy and excluded from the entire Windows subtree.
+        if (rule.Id.StartsWith(InstallLeftoverPrefix, StringComparison.Ordinal))
+            return SanitizeInstallLeftoverRule(rule, out reason);
         var paths = new List<CleanPath>();
         foreach (var p in rule.Paths)
         {
@@ -191,6 +197,51 @@ public static class UserCleanerImportService
             RequiresReboot = false,
             Verification = rule.Verification ?? new CatalogVerification(),
             Paths = paths,
+        };
+    }
+
+    public const string InstallLeftoverPrefix = "user.clean.installleftover.";
+
+    private static CleanRule? SanitizeInstallLeftoverRule(CleanRule rule, out string? reason)
+    {
+        reason = null;
+        if (rule.Paths.Count != 1) { reason = "install leftover rule must have exactly one path"; return null; }
+        var raw = rule.Paths[0]?.Path ?? "";
+        if (string.IsNullOrWhiteSpace(raw) || raw.StartsWith("${", StringComparison.Ordinal)
+            || raw.Contains('%') || raw.Contains('*') || raw.Contains('?') || raw.StartsWith(@"\\", StringComparison.Ordinal))
+        { reason = "install leftover path must be a literal local folder"; return null; }
+        if (!Path.IsPathFullyQualified(raw)) { reason = "install leftover path is not absolute"; return null; }
+        var segments = raw.Replace('/', '\\').Split('\\');
+        if (segments.Any(s => s is "." or "..")) { reason = "relative segment in install leftover path"; return null; }
+
+        string full;
+        try { full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(raw)); }
+        catch { reason = "invalid install leftover path"; return null; }
+
+        var windir = Path.TrimEndingDirectorySeparator(Environment.GetFolderPath(Environment.SpecialFolder.Windows));
+        if (windir.Length > 0 && (string.Equals(full, windir, StringComparison.OrdinalIgnoreCase)
+            || full.StartsWith(windir + @"\", StringComparison.OrdinalIgnoreCase)))
+        { reason = "install leftover path is inside Windows directory — refused"; return null; }
+
+        var root = Path.TrimEndingDirectorySeparator(Path.GetPathRoot(full) ?? "");
+        if (root.Length == 0 || string.Equals(full, root, StringComparison.OrdinalIgnoreCase))
+        { reason = "volume root cannot be an install leftover"; return null; }
+
+        if (!DeletionPathPolicy.IsAllowed(full, out var policyWhy))
+        { reason = policyWhy; return null; }
+
+        return new CleanRule
+        {
+            Id = rule.Id,
+            Category = "cleaning",
+            Group = rule.Group,
+            Title = rule.Title,
+            Risk = "high",
+            DefaultSelected = false,
+            RequiresAdmin = false,
+            RequiresReboot = false,
+            Verification = rule.Verification ?? new CatalogVerification(),
+            Paths = [new CleanPath { Path = full, MinAgeDays = 0 }],
         };
     }
 

@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
 
 namespace Wc.Core.Platform;
 
@@ -69,5 +70,59 @@ public static class NativeProcess
         public IntPtr Reserved2_2;
         public IntPtr UniqueProcessId;
         public IntPtr InheritedFromUniqueProcessId;
+    }
+
+    // Plan v3 S7: Toolhelp process-tree snapshot (read-only; handle owned by SafeFileHandle).
+    public const int ExeFileBufferLength = 260;
+    private const uint TH32CS_SNAPPROCESS = 0x00000002;
+    private static readonly IntPtr InvalidHandleValue = new(-1);
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    internal struct PROCESSENTRY32W
+    {
+        public uint dwSize;
+        public uint cntUsage;
+        public uint th32ProcessID;
+        public IntPtr th32DefaultHeapID;
+        public uint th32ModuleID;
+        public uint cntThreads;
+        public uint th32ParentProcessID;
+        public int pcPriClassBase;
+        public uint dwFlags;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = ExeFileBufferLength)]
+        public string szExeFile;
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern IntPtr CreateToolhelp32Snapshot(uint dwFlags, uint th32ProcessID);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool Process32FirstW(SafeFileHandle hSnapshot, ref PROCESSENTRY32W lppe);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool Process32NextW(SafeFileHandle hSnapshot, ref PROCESSENTRY32W lppe);
+
+    internal static int ProcessEntryStructSizeForTest => Marshal.SizeOf<PROCESSENTRY32W>();
+
+    public static IReadOnlyList<(int Pid, int ParentPid)> SnapshotProcessTree()
+    {
+        var list = new List<(int Pid, int ParentPid)>();
+        var raw = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if (raw == IntPtr.Zero || raw == InvalidHandleValue) return list;
+        using var snap = new SafeFileHandle(raw, ownsHandle: true);
+        if (snap.IsInvalid) return list;
+
+        var dwSize = (uint)Marshal.SizeOf<PROCESSENTRY32W>();
+        var entry = new PROCESSENTRY32W { dwSize = dwSize, szExeFile = string.Empty };
+        if (!Process32FirstW(snap, ref entry)) return list;
+        while (true)
+        {
+            list.Add(((int)entry.th32ProcessID, (int)entry.th32ParentProcessID));
+            entry = new PROCESSENTRY32W { dwSize = dwSize, szExeFile = string.Empty };
+            if (!Process32NextW(snap, ref entry)) break;
+        }
+        return list;
     }
 }

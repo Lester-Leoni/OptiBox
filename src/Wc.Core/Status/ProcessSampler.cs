@@ -73,6 +73,9 @@ public static class ProcessSampler
     /// <summary>Best-effort signature label: Microsoft / signed / unsigned / n/a. Never throws.</summary>
     internal static string SignatureOf(string path) => SignatureOfCore(path, VerifyTrustOffline);
 
+    /// <summary>Plan v3 S7: public read-only signature status for an installer path preview.</summary>
+    public static string SignatureStatusForPath(string path) => SignatureOf(path);
+
     internal static string SignatureOfCore(string path, Func<string, bool> verifyTrust)
     {
         if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return "";
