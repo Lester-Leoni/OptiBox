@@ -23,7 +23,7 @@ public enum WcCapability
     SetStartupEntry,    // StartupApproved toggle (journal-first, revertable)
     ApplyCatalogBatch,  // several catalog entries: ONE restore point, ONE journal session
     RestorePoints,      // read-only list of System Restore points (P1-4)
-    DeleteRestorePoint, // delete ONE point, only if OptiBox created it (P1-4)
+    DeleteRestorePoint, // PERMANENTLY DISABLED tombstone: JobDeleteRestorePoint always returns Ok=false; slot never reused
     JournalIntegrity,   // read-only: is the journal key trustworthy, does it need repair (P1-6)
     RepairJournal,      // quarantine an untrusted key/index/sessions, start a fresh epoch (P1-6)
     ComponentCleanup,   // WinSxS component store cleanup via DISM /Online /Cleanup-Image /StartComponentCleanup

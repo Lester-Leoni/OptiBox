@@ -25,7 +25,7 @@
    - `Wc.Core`, `Wc.Agent`, `Wc.App`, `Wc.Tests` — `Release`, `0` ошибок, `0` предупреждений.
    - `OptiBox.exe --validate-catalogs catalog` и embedded — `6 file(s), 210 entries, errors 0, warnings 0` (5 rule-каталогов + `en.json`; основные три дают 174 записи).
    - `tests\ReleaseSafety.Static.ps1` — `[OK] 54 static release checks`.
-   - `Wc.Tests` — `891` пройдено, `10` пропущено (`[LiveFact]`), `0` провалено (`901` всего; на хостах с запрещённым песочницей `reg.exe` этот 1 тест проверяется отдельно вне песочницы).
+   - `Wc.Tests` — `933` пройдено, `10` пропущено (`[LiveFact]`), `0` провалено (`943` всего; на хостах с запрещённым песочницей `reg.exe` этот 1 тест проверяется отдельно вне песочницы — там локально `932` пройдено / `1` упало / `10` пропущено).
 3. **Перед любым изменением:**
    - Проверить затронутую подсистему в [docs/TECHNICAL.md](docs/TECHNICAL.md) и [КАРТА_ПРОЕКТА.md](КАРТА_ПРОЕКТА.md).
    - Убедиться, что сохранены инварианты из §4.
@@ -44,11 +44,11 @@
 | `THIRD_PARTY_NOTICES.txt` | Да | Полные тексты MIT-лицензий (включая верифицированный `FluentCleaner`) |
 | `VERSION.txt`, `Directory.Build.props` | Да | Единый источник версии (`3.0.0-alpha18`) |
 | `build.ps1`, `setup.ps1`, `install.ps1` | Да | Пайплайн сборки/проверок/публикации, pre-elevation верификатор и ACL-установщик |
-| `src/Wc.Core/` | Да | Ядро (`111` `.cs` файлов): каталоги, брокер, журнал, очистка, утилиты, локализация |
+| `src/Wc.Core/` | Да | Ядро (`112` `.cs` файлов): каталоги, брокер, журнал, очистка, утилиты, локализация |
 | `src/Wc.Agent/` | Да | Dev/test-хост для `AgentHost` (`1` `.cs` файл) |
-| `src/Wc.App/` | Да | WinForms UI (`34` `.cs` файла, `asInvoker`, single-file `OptiBox.exe`, Clean Dark UI) |
+| `src/Wc.App/` | Да | WinForms UI (`35` `.cs` файлов, `asInvoker`, single-file `OptiBox.exe`, Clean Dark UI) |
 | `catalog/` | Да | 5 rule-файлов (`210` записей правил: `61`+`81`+`32` основных, `apps-install.json` `18`, `apps-oem.json` `18`) + `40` `protectedPackages`, `SCHEMA.md`, `i18n/en.json` (`174` заголовка + `13` групп); gate — `6 files / 210 entries` |
-| `tests/` | Да | `ReleaseSafety.Static.ps1` (`54` проверки) + `Wc.Tests/` (`61` `.cs` файл, `901` тест) |
+| `tests/` | Да | `ReleaseSafety.Static.ps1` (`54` проверки) + `Wc.Tests/` (`62` `.cs` файла, `943` теста) |
 | `tools/` | Да | Исторические генераторы `gen-cleaning.ps1`, `gen-apps.ps1` (закрыты `-AllowHistoricalRun`) |
 | `app/`, `dist/` | Ignored | Финальная сборка для ручного тестирования (`app\OptiBox.exe` + `dist\OptiBox-*-TEST.zip`) |
 | `_kudu_review/` | Ignored | Внешняя MIT-база для `tools/gen-cleaning.ps1`. **Не трогать.** |
@@ -140,7 +140,7 @@ $env:WC_RUN_LIVE_TESTS = '1'; dotnet test .\tests\Wc.Tests\Wc.Tests.csproj -c Re
 - **W15:** `Network/NetworkHealthServices.cs` (`DohService`, `NetworkDiagnosticsService`, `HardwareHealthService`), capabilities `SetDoh`, `ResetNetwork`.
 - **W16:** `Localization/EnPlanV2.cs` (английские пары для новых строк; fallback RU).
 
-Итог проверки: `Wc.Core`/`Wc.Agent`/`Wc.App`/`Wc.Tests` — 0 ошибок, 0 предупреждений; build-гейт каталогов — 6 файлов / 210 записей правил (174 в основных трёх), 0 ошибок; статические проверки — 54/54; тесты — 901 всего (891 пройдено в обычной среде, 10 `[LiveFact]` пропущено). Live-операции (WU install, DISM, pnputil restore, Task Scheduler, DoH, SecureWipe, all-users AppX) проверять только на одноразовой Windows VM.
+Итог проверки: `Wc.Core`/`Wc.Agent`/`Wc.App`/`Wc.Tests` — 0 ошибок, 0 предупреждений; build-гейт каталогов — 6 файлов / 210 записей правил (174 в основных трёх), 0 ошибок; статические проверки — 54/54; тесты — 943 всего (933 пройдено в обычной среде, 10 `[LiveFact]` пропущено). Live-операции (WU install, DISM, pnputil restore, Task Scheduler, DoH, SecureWipe, all-users AppX) проверять только на одноразовой Windows VM.
 
 ---
 
@@ -162,4 +162,12 @@ $env:WC_RUN_LIVE_TESTS = '1'; dotnet test .\tests\Wc.Tests\Wc.Tests.csproj -c Re
 - **W15:** снимок активности диска (CIM `Win32_PerfFormattedData_PerfDisk_PhysicalDisk`), обновление DHCP выбранного адаптера (`ipconfig /renew`).
 - **W16:** `LanguagePacks` (версионируемые пакеты, валидация плейсхолдеров и кириллицы, fallback RU), +166 EN-пар для новых строк.
 
-Итог: 901 тест (891 пройдено в обычной среде, 10 `[LiveFact]` пропущено), 54/54 статических проверки, каталоги в build-гейте 6 файлов (5 rule + `en.json`) / 210 записей правил / 0 ошибок. После полного аудита добавлены: `DriverBackupGuard` (HMAC-манифесты бэкапов драйверов + staging), изолированный `OsUpdateWorker` для блокирующего WUA COM, pinned-handle `SecureWipe` со своей политикой путей, доменный `Ok` в брокере и детерминированный offline-путь проверки gate вместо скрытого живого `FlushDns`.
+Итог: 943 теста (933 пройдено в обычной среде, 10 `[LiveFact]` пропущено; в sandbox с чёрным списком `reg.exe` локально `932` пройдено и ровно 1 отказ `Execute_TargetedBackup_CapturesAffectedKey`), 54/54 статических проверки, каталоги в build-гейте 6 файлов (5 rule + `en.json`) / 210 записей правил / 0 ошибок. После полного аудита добавлены: `DriverBackupGuard` (HMAC-манифесты бэкапов драйверов + staging), изолированный `OsUpdateWorker` для блокирующего WUA COM, pinned-handle `SecureWipe` со своей политикой путей, доменный `Ok` в брокере и детерминированный offline-путь проверки gate вместо скрытого живого `FlushDns`.
+
+---
+
+## 9. План v3 — поэтапное внедрение (`IMPLEMENTATION_PLAN_V3.md`)
+
+- **Базовая точка:** локальный коммит `e3fc1ac` (снимок Plan v2 + ремедиации), затем коммит плана `bc5e120`. Перед каждым следующим этапом выполняется отдельный локальный `git commit` (без `push` и без обхода хуков).
+- **S1 (выполнен):** чистый DPI-aware макет виджета `src/Wc.App/WidgetLayout.cs` (`WidgetLayout.Compute`/`PreferredSize`, раздельные `Label`/`Plot` истории, ровно 5 строк Top-5); `SystemLoadWidget` рисует через `Render(Graphics)` (тестовый рендер в `Bitmap` без показа окна), `g.Clear` до `AntiAlias`, `AutoScaleMode.Dpi` + `OnDpiChanged`; `WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW`, мышь/хоткей больше не вызывают `Activate()`/`Focus()` (явный пункт меню «Переместить с клавиатуры (фокус)» добавлен); топ процессов обновляется в фоне (single-flight `Interlocked` + `seq` инвалидация при `Hide`/смене режима/`Dispose`) и только при `Visible && Mode == "expanded" && !_hiddenForFullscreen`; `Screen.FromRectangle` без неявного создания хендла; `DeleteRestorePoint` помечен как постоянный tombstone (45 capability неизменны). EN-пары — `Localization/EnPlanV3.cs`. Тесты — `tests/Wc.Tests/PulseLayoutAndLifecycleTests.cs` (`+42` кейса).
+- **Следующий этап:** S2 (диаграмма ОЗУ + Commit Charge, drill-down потребителей, area-история, гистерезис-пороги) — начинается только после явного согласия владельца и после локального коммита S1.

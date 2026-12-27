@@ -12,7 +12,7 @@
   - `src/Wc.Core` (`94` `.cs` файла) — ядро логики и безопасности (`net10.0-windows10.0.19041.0`).
   - `src/Wc.Agent` (`1` `.cs` файл) — dev/test-хост для запуска `AgentHost` (`net10.0-windows10.0.19041.0`).
   - `src/Wc.App` (`27` `.cs` файлов) — WinForms UI (`OptiBox.exe`, `net10.0-windows10.0.26100.0`, `PerMonitorV2`, single-file EXE).
-  - `tests/Wc.Tests` (`57` `.cs` файлов) — xUnit-набор (`827` тестов: `817` офлайн + `10` `[LiveFact]` opt-in).
+  - `tests/Wc.Tests` (`62` `.cs` файла) — xUnit-набор (`943` теста: `933` обычных + `10` `[LiveFact]` opt-in; на хосте с заблокированным sandbox `reg.exe` этот 1 тест проверяется на VM/вне sandbox).
 - **Единый бинарник:** публикуется только `OptiBox.exe` (`app.manifest` → `asInvoker`). При необходимости повышенных прав UI запускает собственный образ с флагом `--agent` через UAC (`Broker` → `AgentHost`).
 
 ```mermaid
@@ -184,7 +184,7 @@ dotnet test .\tests\Wc.Tests\Wc.Tests.csproj -c Release --nologo --filter "Catal
 
 ### Второй проход плана v2
 
-- **Виджет:** `Status/PdhSampler.cs` (`PdhDiskSampler` через `PdhAddEnglishCounterW`, `NetworkRateSampler`), `Status/WidgetHotkeys.cs`-логика в `PdhSampler.cs`; `SystemLoadWidget` — история 60 с, скрытие в fullscreen (`GetForegroundWindow` + `GetWindowRect`, исключая shell-классы), snap к краю, клавиатура, настраиваемая горячая клавиша.
+- **Виджет:** `Status/PdhSampler.cs` (`PdhDiskSampler` через `PdhAddEnglishCounterW`, `NetworkRateSampler`), `Status/WidgetHotkeys.cs`-логика в `PdhSampler.cs`; `SystemLoadWidget` — история 60 с, скрытие в fullscreen (`GetForegroundWindow` + `GetWindowRect`, исключая shell-классы), snap к краю, клавиатура, настраиваемая горячая клавиша. Plan v3 S1: чистый макет `src/Wc.App/WidgetLayout.cs` (логические координаты × `dpiScale`, раздельные прямоугольники подписей и площадей графиков, 5 строк топа), `AutoScaleMode.Dpi`/`OnDpiChanged`, `WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW` (мышь и хоткей не отбирают фокус; явный пункт меню «Переместить с клавиатуры (фокус)»), фоновый single-flight опрос топ-5 только при `Visible` и не скрытом fullscreen (`Interlocked` + инвалидация по `seq`).
 - **Процессы:** `Status/ProcessSampler.cs` — CPU-дельты по `TotalProcessorTime` между снимками, путь (`MainModule`) и проверка подписи через `WinVerifyTrust` (офлайн-флаг кэша, без сетевого CRL-ожидания); PID+StartTime как ключ.
 - **CLI:** `--elevate` (analyze+execute одним пакетом через брокера), `--permanent` только с `--elevate`.
 - **Автоматизация:** `ScheduledMaintenanceDays` (1–7), `Logs/last-maintenance.json` (`ScheduledMaintenanceService.RecordRun/ReadLastRun`), уведомление о завершении и статус последнего запуска.

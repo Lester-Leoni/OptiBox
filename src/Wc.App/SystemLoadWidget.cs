@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Drawing.Drawing2D;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -30,6 +31,32 @@ public sealed class SystemLoadWidget : Form
     private bool _hideFullscreen = true;
     private WidgetHotkey? _hotkey;
     private double _opacity = 0.92;
+    private bool _showCommitBar = true;
+    private int _topSampling;
+    private long _topRequestSeq;
+
+    private const int WS_EX_NOACTIVATE = 0x08000000;
+    private const int WS_EX_TOOLWINDOW = 0x00000080;
+
+    /// <summary>Test seam for the process list provider (never runs on the UI thread).</summary>
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    internal Func<int, IReadOnlyList<ProcessRow>> TopProcessesProvider { get; set; } =
+        max => ProcessService.List(max);
+
+    internal IReadOnlyList<ProcessRow> TopProcessesSnapshot => _top;
+    internal int ActiveTopSamplings => Volatile.Read(ref _topSampling);
+    internal bool HasNoActivateStyle => (CreateParams.ExStyle & WS_EX_NOACTIVATE) != 0;
+    internal bool HasToolWindowStyle => (CreateParams.ExStyle & WS_EX_TOOLWINDOW) != 0;
+
+    protected override CreateParams CreateParams
+    {
+        get
+        {
+            var cp = base.CreateParams;
+            cp.ExStyle |= WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW;
+            return cp;
+        }
+    }
 
     public event Action<string>? ModeChanged;
     public event Action<int, int>? PositionChanged;
@@ -51,6 +78,7 @@ public sealed class SystemLoadWidget : Form
         BackColor = UiTheme.Panel;
         TopMost = settings.TopMost;
         DoubleBuffered = true;
+        AutoScaleMode = AutoScaleMode.Dpi;
         KeyPreview = true;
         TabStop = true;
         AccessibleRole = AccessibleRole.Indicator;
@@ -63,7 +91,11 @@ public sealed class SystemLoadWidget : Form
         VisibleChanged += (_, _) =>
         {
             if (Visible) { RefreshSample(); _timer.Start(); }
-            else if (!_hiddenForFullscreen) _timer.Stop();
+            else
+            {
+                Interlocked.Increment(ref _topRequestSeq);
+                if (!_hiddenForFullscreen) _timer.Stop();
+            }
         };
         DoubleClick += (_, _) => OpenRequested?.Invoke();
         MouseDown += OnMouseDown;
@@ -76,6 +108,12 @@ public sealed class SystemLoadWidget : Form
     {
         Mode = mode is "mini" or "compact" or "expanded" ? mode : "compact";
         ApplyModeSize();
+        KeepWithinWorkingArea();
+        if (Mode != "expanded")
+        {
+            _top = [];
+            Interlocked.Increment(ref _topRequestSeq);
+        }
         RebuildMenuChecks();
         Invalidate();
     }
@@ -115,14 +153,28 @@ public sealed class SystemLoadWidget : Form
         Location = new Point(x, y);
     }
 
+    private float CurrentDpiScale => IsHandleCreated ? DeviceDpi / 96f : (float)(DeviceDpi > 0 ? DeviceDpi : 96) / 96f;
+
     private void ApplyModeSize()
     {
-        Size = Mode switch
-        {
-            "mini" => new Size(228, 58),
-            "expanded" => new Size(360, 340),
-            _ => new Size(310, 152),
-        };
+        Size = WidgetLayout.PreferredSize(Mode, _showCommitBar, CurrentDpiScale);
+    }
+
+    private void KeepWithinWorkingArea()
+    {
+        // Screen.FromRectangle avoids creating a window handle before the widget is shown.
+        var area = Screen.FromRectangle(new Rectangle(Left, Top, Math.Max(1, Width), Math.Max(1, Height))).WorkingArea;
+        var x = Math.Clamp(Left, area.Left, Math.Max(area.Left, area.Right - Width));
+        var y = Math.Clamp(Top, area.Top, Math.Max(area.Top, area.Bottom - Height));
+        if (x != Left || y != Top) Location = new Point(x, y);
+    }
+
+    protected override void OnDpiChanged(DpiChangedEventArgs e)
+    {
+        base.OnDpiChanged(e);
+        ApplyModeSize();
+        KeepWithinWorkingArea();
+        Invalidate();
     }
 
     private void BuildMenu()
@@ -133,6 +185,13 @@ public sealed class SystemLoadWidget : Form
         _menu.Items.Add(new ToolStripSeparator());
         _menu.Items.Add(Loc.Tr("Открыть OptiBox"), null, (_, _) => OpenRequested?.Invoke());
         _menu.Items.Add(Loc.Tr("Скрыть виджет"), null, (_, _) => Hide());
+        _menu.Items.Add(new ToolStripSeparator());
+        _menu.Items.Add(Loc.Tr("Переместить с клавиатуры (фокус)"), null, (_, _) =>
+        {
+            Show();
+            Activate();
+            _ = Focus();
+        });
     }
 
     private void RebuildMenuChecks()
@@ -165,7 +224,8 @@ public sealed class SystemLoadWidget : Form
     {
         if (m.Msg == 0x0312 && m.WParam.ToInt32() == HotkeyId)
         {
-            if (Visible) Hide(); else { Show(); Activate(); }
+            // WS_EX_NOACTIVATE: toggling visibility must never steal focus from a game/app.
+            if (Visible) Hide(); else Show();
             return;
         }
         base.WndProc(ref m);
@@ -176,7 +236,7 @@ public sealed class SystemLoadWidget : Form
         if (e.Button != MouseButtons.Left) return;
         _dragging = true;
         _dragOffset = e.Location;
-        Focus();
+        // Never Focus()/Activate() on mouse down: WS_EX_NOACTIVATE keeps foreground focus where it was.
     }
 
     private void OnMouseMove(object? sender, MouseEventArgs e)
@@ -263,14 +323,76 @@ public sealed class SystemLoadWidget : Form
             _historyRam.Enqueue(_snapshot.RamUsedPercent);
             while (_historyCpu.Count > HistorySeconds) _historyCpu.Dequeue();
             while (_historyRam.Count > HistorySeconds) _historyRam.Dequeue();
-            if (Mode == "expanded" && _tick % 2 == 0)
-                _top = ProcessService.List(5);
+            if ((_tick % 2 == 0 || _top.Count == 0))
+                RequestTopIfNeeded(Visible && !_hiddenForFullscreen);
             UpdateFullscreenVisibility();
             Invalidate();
         }
         catch
         {
             // A failed sample must never take the widget down; the next tick retries.
+        }
+    }
+
+    /// <summary>Starts a single-flight background process list refresh when (and only when) the
+    /// widget is visible in expanded mode. When hidden for fullscreen the 1 s timer stays alive to
+    /// detect exit from fullscreen, but no process enumeration runs.</summary>
+    internal void RequestTopIfNeeded(bool visible)
+    {
+        if (!visible || Mode != "expanded") return;
+        if (Interlocked.CompareExchange(ref _topSampling, 1, 0) != 0) return;
+        var seq = Interlocked.Increment(ref _topRequestSeq);
+        _ = SampleTopProcessesCoreAsync(seq);
+    }
+
+    private async Task SampleTopProcessesCoreAsync(long seq)
+    {
+        var scheduledToUi = false;
+        try
+        {
+            var provider = TopProcessesProvider;
+            var rows = await Task.Run(() => provider(5)).ConfigureAwait(false);
+            if (IsDisposed || Disposing || seq != Interlocked.Read(ref _topRequestSeq)) return;
+
+            if (IsHandleCreated)
+            {
+                try
+                {
+                    BeginInvoke(new Action(() =>
+                    {
+                        try
+                        {
+                            if (!IsDisposed && seq == Interlocked.Read(ref _topRequestSeq))
+                            {
+                                _top = rows;
+                                Invalidate();
+                            }
+                        }
+                        finally
+                        {
+                            Interlocked.Exchange(ref _topSampling, 0);
+                        }
+                    }));
+                    scheduledToUi = true;
+                }
+                catch (InvalidOperationException)
+                {
+                    // Handle was torn down between check and BeginInvoke.
+                }
+            }
+            else
+            {
+                // Unshown form: reference assignment of an immutable array is atomic.
+                _top = rows;
+            }
+        }
+        catch
+        {
+            // Process enumeration failures leave the previous list in place; never crash the widget.
+        }
+        finally
+        {
+            if (!scheduledToUi) Interlocked.Exchange(ref _topSampling, 0);
         }
     }
 
@@ -342,95 +464,110 @@ public sealed class SystemLoadWidget : Form
     protected override void OnPaint(PaintEventArgs e)
     {
         base.OnPaint(e);
-        var g = e.Graphics;
-        g.SmoothingMode = SmoothingMode.AntiAlias;
+        Render(e.Graphics);
+    }
+
+    /// <summary>Paints the current state into <paramref name="g"/>. Kept separate from OnPaint so
+    /// unit tests can render to a Bitmap without ever showing a window on the desktop.</summary>
+    internal void Render(Graphics g)
+    {
         g.Clear(BackColor);
+        g.SmoothingMode = SmoothingMode.AntiAlias;
         using var border = new Pen(UiTheme.SubtleBorder, 1f);
         g.DrawRectangle(border, 0, 0, Width - 1, Height - 1);
 
         var s = _snapshot;
+        var layout = WidgetLayout.Compute(Mode, ClientSize.Width, ClientSize.Height, CurrentDpiScale, _showCommitBar);
+        var pad = Math.Max(0, layout.HeaderLeftRect.X);
+
         if (s.TotalRamBytes == 0)
         {
-            TextRenderer.DrawText(g, Loc.Tr("Считываем нагрузку…"), UiTheme.Body, new Rectangle(12, 12, Width - 24, 30), UiTheme.Muted);
+            TextRenderer.DrawText(g, Loc.Tr("Считываем нагрузку…"), UiTheme.Body,
+                new Rectangle(pad, pad, Math.Max(0, ClientSize.Width - 2 * pad), layout.HeaderLeftRect.Height),
+                UiTheme.Muted, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
             return;
         }
 
-        var y = 8;
-        var pad = 12;
-        var inner = Width - pad * 2;
         TextRenderer.DrawText(g, Loc.Tr($"ОЗУ {s.RamUsedPercent:F0}%"), UiTheme.BodyBold,
-            new Rectangle(pad, y, inner / 2, 20), UiTheme.Text, TextFormatFlags.Left);
+            layout.HeaderLeftRect, UiTheme.Text, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
         var freeText = Loc.Tr($"свободно {Fmt(s.AvailableRamBytes)} из {Fmt(s.TotalRamBytes)}");
         TextRenderer.DrawText(g, freeText, UiTheme.Body,
-            new Rectangle(pad + inner / 2, y, inner / 2, 20), UiTheme.Muted, TextFormatFlags.Right);
-        y += 22;
-        DrawGauge(g, pad, y, inner, 12, s.RamUsedPercent, UiTheme.Accent);
-        y += 20;
+            layout.FreeRamTextRect, UiTheme.Muted, TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+        DrawGauge(g, layout.RamGaugeRect, s.RamUsedPercent, UiTheme.Accent);
 
         if (Mode == "mini")
         {
             TextRenderer.DrawText(g, Loc.Tr($"ЦП {s.CpuPercent:F0}% · диск {FreeText(s)}"), UiTheme.Body,
-                new Rectangle(pad, y - 2, inner, 20), UiTheme.Muted);
+                layout.CpuLineRect, UiTheme.Muted, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
             return;
         }
 
+        var commitPct = s.CommitLimitBytes > 0 ? s.CommitTotalBytes * 100.0 / s.CommitLimitBytes : 0;
+        if (layout.CommitLineRect.Width > 0)
+        {
+            var limitText = s.CommitLimitBytes > 0 ? Fmt(s.CommitLimitBytes) : Loc.Tr("н/д");
+            var commitText = Loc.Tr($"Выделено памяти: {Fmt(s.CommitTotalBytes)} из {limitText}");
+            TextRenderer.DrawText(g, commitText, UiTheme.Body, layout.CommitLineRect, UiTheme.Muted,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+            DrawGauge(g, layout.CommitGaugeRect, commitPct, commitPct > 90 ? UiTheme.Warning : UiTheme.Accent);
+        }
+
         TextRenderer.DrawText(g, Loc.Tr($"ЦП {s.CpuPercent:F0}% · диск {DiskText(s)} · сеть {NetText(s)}"), UiTheme.Body,
-            new Rectangle(pad, y, inner, 18), UiTheme.Text);
-        y += 18;
-        DrawGauge(g, pad, y, inner, 8, s.CpuPercent, UiTheme.Success);
-        y += 18;
+            layout.CpuLineRect, UiTheme.Text, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+        DrawGauge(g, layout.CpuGaugeRect, s.CpuPercent, UiTheme.Success);
 
         TextRenderer.DrawText(g, Loc.Tr($"Системный диск: свободно {FreeText(s)}"), UiTheme.Body,
-            new Rectangle(pad, y, inner, 18), UiTheme.Text);
-        y += 18;
+            layout.DiskLineRect, UiTheme.Text, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
         var diskUsed = s.SystemDriveTotalBytes > 0 ? 100.0 * (s.SystemDriveTotalBytes - s.SystemDriveFreeBytes) / s.SystemDriveTotalBytes : 0;
-        DrawGauge(g, pad, y, inner, 8, diskUsed, diskUsed > 90 ? UiTheme.Danger : UiTheme.Warning);
-        y += 18;
+        DrawGauge(g, layout.DiskGaugeRect, diskUsed, diskUsed > 90 ? UiTheme.Danger : UiTheme.Warning);
 
-        if (Mode == "expanded")
+        if (Mode != "expanded") return;
+
+        DrawHistory(g, layout.History1LabelRect, layout.History1PlotRect, _historyRam, UiTheme.Accent, Loc.Tr("ОЗУ, 60 с"));
+        DrawHistory(g, layout.History2LabelRect, layout.History2PlotRect, _historyCpu, UiTheme.Success, Loc.Tr("ЦП, 60 с"));
+        TextRenderer.DrawText(g, Loc.Tr("Топ процессов по рабочему набору:"), UiTheme.BodyBold,
+            layout.TopHeaderRect, UiTheme.Text, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+
+        var rows = _top.Take(layout.TopRowRects.Count).ToArray();
+        for (var i = 0; i < rows.Length && i < layout.TopRowRects.Count; i++)
         {
-            if (s.CommitLimitBytes > 0)
-            {
-                TextRenderer.DrawText(g, Loc.Tr($"Выделено памяти: {Fmt(s.CommitTotalBytes)} из {Fmt(s.CommitLimitBytes)}"),
-                    UiTheme.Body, new Rectangle(pad, y, inner, 18), UiTheme.Muted);
-                y += 20;
-            }
-            DrawHistory(g, pad, y, inner, 40, _historyRam, UiTheme.Accent, Loc.Tr("ОЗУ, 60 с"));
-            y += 48;
-            DrawHistory(g, pad, y, inner, 40, _historyCpu, UiTheme.Success, Loc.Tr("ЦП, 60 с"));
-            y += 48;
-            TextRenderer.DrawText(g, Loc.Tr("Топ процессов по рабочему набору:"), UiTheme.BodyBold,
-                new Rectangle(pad, y, inner, 18), UiTheme.Text);
-            y += 20;
-            foreach (var p in _top)
-            {
-                if (y > Height - 22) break;
-                TextRenderer.DrawText(g, $"{p.Name} ({p.Pid})", UiTheme.Body,
-                    new Rectangle(pad, y, inner - 84, 18), UiTheme.Text, TextFormatFlags.EndEllipsis);
-                TextRenderer.DrawText(g, ByteSize.Format(p.WorkingSetBytes), UiTheme.Body,
-                    new Rectangle(Width - pad - 80, y, 80, 18), UiTheme.Muted, TextFormatFlags.Right);
-                y += 18;
-            }
-            if (_top.Count == 0)
-                TextRenderer.DrawText(g, Loc.Tr("данные появятся через секунду"), UiTheme.Body,
-                    new Rectangle(pad, y, inner, 18), UiTheme.Muted);
+            DrawTopRow(g, layout.TopRowRects[i], $"{rows[i].Name} ({rows[i].Pid})", ByteSize.Format(rows[i].WorkingSetBytes));
+        }
+        if (rows.Length == 0 && layout.TopRowRects.Count > 0)
+        {
+            TextRenderer.DrawText(g, Loc.Tr("данные появятся через секунду"), UiTheme.Body,
+                layout.TopRowRects[0], UiTheme.Muted, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
         }
     }
 
-    private static void DrawHistory(Graphics g, int x, int y, int width, int height, IEnumerable<double> values, Color color, string label)
+    private static void DrawTopRow(Graphics g, Rectangle rowRect, string name, string value)
     {
-        TextRenderer.DrawText(g, label, UiTheme.Body, new Rectangle(x, y - 2, width, 16), UiTheme.Muted);
-        var top = y + 14;
+        var valueWidth = Math.Min(rowRect.Width / 2, Math.Max(20, (int)Math.Round(80 * rowRect.Height / 18f)));
+        var nameRect = new Rectangle(rowRect.X, rowRect.Y, Math.Max(0, rowRect.Width - valueWidth - 4), rowRect.Height);
+        var valueRect = new Rectangle(nameRect.Right, rowRect.Y, Math.Max(0, rowRect.Right - nameRect.Right), rowRect.Height);
+        TextRenderer.DrawText(g, name, UiTheme.Body, nameRect, UiTheme.Text,
+            TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+        TextRenderer.DrawText(g, value, UiTheme.Body, valueRect, UiTheme.Muted,
+            TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+    }
+
+    private static void DrawHistory(Graphics g, Rectangle labelRect, Rectangle plotRect, IEnumerable<double> values, Color color, string label)
+    {
+        if (labelRect.Width > 0 && labelRect.Height > 0)
+            TextRenderer.DrawText(g, label, UiTheme.Body, labelRect, UiTheme.Muted,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+        if (plotRect.Width <= 0 || plotRect.Height <= 0) return;
+
         using var track = new SolidBrush(UiTheme.Button);
-        g.FillRectangle(track, x, top, width, height);
+        g.FillRectangle(track, plotRect);
         var list = values.ToArray();
         if (list.Length < 2) return;
         var points = new PointF[list.Length];
-        var step = width / (float)(list.Length - 1);
+        var step = plotRect.Width / (float)(list.Length - 1);
         for (var i = 0; i < list.Length; i++)
         {
             var v = Math.Clamp(list[i], 0, 100);
-            points[i] = new PointF(x + i * step, top + height - (float)(v / 100.0 * height));
+            points[i] = new PointF(plotRect.X + i * step, plotRect.Bottom - (float)(v / 100.0 * plotRect.Height));
         }
         using var pen = new Pen(color, 1.5f);
         g.DrawLines(pen, points);
@@ -440,16 +577,17 @@ public sealed class SystemLoadWidget : Form
         ? $"{ByteSize.Format(s.SystemDriveFreeBytes)} ({s.SystemDriveFreeBytes * 100.0 / s.SystemDriveTotalBytes:F0}%)"
         : Loc.Tr("н/д");
 
-    private static void DrawGauge(Graphics g, int x, int y, int width, int height, double percent, Color fill)
+    private static void DrawGauge(Graphics g, Rectangle rect, double percent, Color fill)
     {
-        percent = Math.Clamp(percent, 0, 100);
+        if (rect.Width <= 0 || rect.Height <= 0) return;
+        percent = double.IsNaN(percent) ? 0 : Math.Clamp(percent, 0, 100);
         using var track = new SolidBrush(UiTheme.Button);
-        g.FillRectangle(track, x, y, width, height);
-        var fillWidth = (int)Math.Round(width * percent / 100.0);
+        g.FillRectangle(track, rect);
+        var fillWidth = (int)Math.Round(rect.Width * percent / 100.0);
         if (fillWidth > 0)
         {
             using var brush = new SolidBrush(fill);
-            g.FillRectangle(brush, x, y, fillWidth, height);
+            g.FillRectangle(brush, new Rectangle(rect.X, rect.Y, Math.Min(rect.Width, fillWidth), rect.Height));
         }
     }
 
@@ -457,6 +595,7 @@ public sealed class SystemLoadWidget : Form
     {
         if (disposing)
         {
+            Interlocked.Increment(ref _topRequestSeq);
             _timer.Stop();
             _timer.Dispose();
             _menu.Dispose();
