@@ -8,6 +8,7 @@ public sealed partial class MainForm
     private const string UserTempRuleId = "clean.system.user-temp";
     private readonly CleanEngine _quickCleaner = new();
     private readonly WcCheckBox _quickBrowserCaches = new();
+    private readonly WcCheckBox _quickPermanent = new();
     private readonly Label _quickStatus = new();
     private readonly Label _quickDetails = new();
     private readonly Label _quickNote = new();
@@ -58,10 +59,43 @@ public sealed partial class MainForm
 
         _quickBrowserCaches.Text = Loc.Tr("Добавить кэш закрытых браузеров");
         _quickBrowserCaches.ForeColor = UiTheme.InkText;
-        _quickBrowserCaches.Margin = new Padding(0, 3, 0, 9);
+        _quickBrowserCaches.Margin = new Padding(0, 3, 0, 4);
         _quickBrowserCaches.AutoSize = true;
-        _quickBrowserCaches.CheckedChanged += (_, _) => ResetQuickPlan();
+        _quickBrowserCaches.CheckedChanged += (_, _) =>
+        {
+            if (!_syncingBrowserCaches && _homeBrowserCaches is not null)
+            {
+                _syncingBrowserCaches = true;
+                try { _homeBrowserCaches.Checked = _quickBrowserCaches.Checked; }
+                finally { _syncingBrowserCaches = false; }
+            }
+            if (!_syncingBrowserCaches) ResetQuickPlan();
+        };
         content.Controls.Add(_quickBrowserCaches);
+
+        _quickPermanent.Text = Loc.Tr("Удалить навсегда (мимо корзины)");
+        _quickPermanent.ForeColor = UiTheme.InkText;
+        _quickPermanent.Margin = new Padding(0, 0, 0, 9);
+        _quickPermanent.AutoSize = true;
+        _quickPermanent.Checked = _settings.PermanentDeleteByDefault;
+        _quickPermanent.Visible = false;
+        _quickPermanent.CheckedChanged += (_, _) =>
+        {
+            if (!_syncingPermanentDefault)
+            {
+                _syncingPermanentDefault = true;
+                try
+                {
+                    _settings.PermanentDeleteByDefault = _quickPermanent.Checked;
+                    _chkPermanent.Checked = _quickPermanent.Checked;
+                    _chkPermanentDefault.Checked = _quickPermanent.Checked;
+                    SaveSettings();
+                }
+                finally { _syncingPermanentDefault = false; }
+            }
+            UpdateQuickModeUi();
+        };
+        content.Controls.Add(_quickPermanent);
 
         _quickProgressLabel.Font = UiTheme.Small;
         _quickProgressLabel.ForeColor = UiTheme.InkMuted;
@@ -101,7 +135,7 @@ public sealed partial class MainForm
         _quickClean.Click += async (_, _) =>
         {
             if (_busy || _quickPlan is not { Items.Count: > 0 } plan) return;
-            if (!ConfirmHomeAction(ConfirmQuickText(plan.Items.Count, plan.TotalBytes, _quickBrowserCaches.Checked))) return;
+            if (!ConfirmHomeAction(ConfirmQuickText(plan.Items.Count, plan.TotalBytes, _quickBrowserCaches.Checked, _quickPermanent.Checked))) return;
             if (!ReferenceEquals(plan, _quickPlan)) return;
             await RunQuickCleanupAsync(clean: true);
         };
@@ -165,19 +199,26 @@ public sealed partial class MainForm
             && (r.Id == UserTempRuleId || (includeBrowsers && r.Id.StartsWith("clean.browser.", StringComparison.Ordinal))))
             .ToArray();
 
-    internal static string ConfirmQuickText(int count, long bytes, bool includeBrowsers) =>
-        Loc.Tr($"Переместить в корзину весь план: {count:N0} файлов ({ByteSize.Format(bytes)})?")
+    internal static string ConfirmQuickText(int count, long bytes, bool includeBrowsers, bool permanent = false) =>
+        (permanent
+            ? Loc.Tr($"Удалить навсегда мимо корзины весь план: {count:N0} файлов ({ByteSize.Format(bytes)})?")
+            : Loc.Tr($"Переместить в корзину весь план: {count:N0} файлов ({ByteSize.Format(bytes)})?"))
         + Environment.NewLine + (includeBrowsers
             ? Loc.Tr("Проверены временные файлы и кэш закрытых браузеров.")
             : Loc.Tr("Проверены только временные файлы вашего профиля."))
-        + Environment.NewLine + Loc.Tr("Файлы в корзине занимают место до её очистки.");
+        + Environment.NewLine + (permanent
+            ? Loc.Tr("Файлы будут удалены безвозвратно без помещения в корзину.")
+            : Loc.Tr("Файлы в корзине занимают место до её очистки."));
 
     private void UpdateQuickModeUi()
     {
         if (_quickClean is null) return;
-        _quickClean.Text = Loc.Tr("Переместить в корзину");
+        var permanent = _quickPermanent.Checked;
+        _quickClean.Text = permanent ? Loc.Tr("Удалить навсегда") : Loc.Tr("Переместить в корзину");
         if (_quickOperation is null && _quickPlan is { Items.Count: > 0 })
-            _quickNote.Text = Loc.Tr("Файлы перемещаются только в корзину. Неподтверждённые перемещения не засчитываются.");
+            _quickNote.Text = permanent
+                ? Loc.Tr("Выбрано удаление мимо корзины. Восстановить удалённые файлы будет нельзя.")
+                : Loc.Tr("Файлы перемещаются только в корзину. Неподтверждённые перемещения не засчитываются.");
     }
 
     private void SetQuickProgress(int? percent, string text, Color? tone = null)
@@ -214,7 +255,10 @@ public sealed partial class MainForm
     private void UpdateQuickActions(bool running)
     {
         var hasFiles = _quickPlan is { Items.Count: > 0 };
+        _quickBrowserCaches.Visible = !running;
         _quickBrowserCaches.Enabled = !running;
+        _quickPermanent.Visible = !running && hasFiles;
+        _quickPermanent.Enabled = !running;
         _quickCheck.Visible = !running && !hasFiles;
         _quickClean.Visible = !running && hasFiles;
         _quickFiles.Visible = !running && hasFiles;
@@ -238,12 +282,14 @@ public sealed partial class MainForm
         var includeBrowsers = _quickBrowserCaches.Checked;
         var rules = SelectQuickCleanupRules(_cleanRules, includeBrowsers);
         var exclusions = _settings.Exclusions;
-        const DeleteMode mode = DeleteMode.Recycle;
+        var permanent = _quickPermanent.Checked;
+        var mode = permanent ? DeleteMode.Permanent : DeleteMode.Recycle;
         var owner = Handle;
         _quickPlan = null;
         using var operation = new CancellationTokenSource();
         _quickOperation = operation;
         _busy = true;
+        Program.Trace($"quick-clean: start {(clean ? "clean" : "scan")} mode={mode} browsers={includeBrowsers} rules={rules.Length}");
         UpdateQuickActions(running: true);
         _quickCancel.Focus();
         ShowQuickStatus(clean ? Loc.Tr("Очищаем временные файлы") : Loc.Tr("Ищем временные файлы"),
@@ -284,7 +330,7 @@ public sealed partial class MainForm
                     },
                     cancelled: () => operation.IsCancellationRequested,
                     recycleWarningOwner: owner));
-                if (!IsDisposed) ShowQuickReceipt(receipt, operation.IsCancellationRequested);
+                if (!IsDisposed) ShowQuickReceipt(receipt, operation.IsCancellationRequested, permanent);
             }
             else
             {
@@ -360,6 +406,7 @@ public sealed partial class MainForm
         }
 
         _quickPlan = scan.Items.Count > 0 ? scan : null;
+        Program.Trace($"quick-clean: scan done items={scan.Items.Count} bytes={scan.TotalBytes} skippedRules={scan.SkippedRules.Count} truncated={scan.Truncated} cancelled={scan.Cancelled}");
         var notes = new List<string>();
         if (scan.SkippedRules.Count > 0)
             notes.Add(Loc.Tr("Открытые браузеры пропущены. Закройте их и повторите проверку, если хотите очистить их кэш."));
@@ -377,16 +424,18 @@ public sealed partial class MainForm
         }
 
         _quickProgressPanel.Visible = false;
-        notes.Insert(0, Loc.Tr("Файлы перемещаются только в корзину. Неподтверждённые перемещения не засчитываются."));
+        notes.Insert(0, _quickPermanent.Checked
+            ? Loc.Tr("Выбрано удаление мимо корзины. Восстановить удалённые файлы будет нельзя.")
+            : Loc.Tr("Файлы перемещаются только в корзину. Неподтверждённые перемещения не засчитываются."));
         ShowQuickStatus(Loc.Tr($"Найдено {ByteSize.Format(scan.TotalBytes)}"),
             Loc.Tr($"Файлов к очистке: {scan.Items.Count:N0}. Занятые и изменившиеся файлы будут пропущены."),
             string.Join(" ", notes));
     }
 
-    private void ShowQuickReceipt(CleanReceipt receipt, bool cancelled)
+    private void ShowQuickReceipt(CleanReceipt receipt, bool cancelled, bool permanent)
     {
         cancelled |= receipt.Items.Any(i => i.Outcome == CleanOutcome.SkippedCancelled);
-        var removed = receipt.Items.Count(i => i.Outcome == CleanOutcome.DeletedRecycled);
+        var removed = receipt.Items.Count(i => i.Outcome == (permanent ? CleanOutcome.DeletedPermanent : CleanOutcome.DeletedRecycled));
         var failed = receipt.Items.Count(i => i.Outcome == CleanOutcome.Failed);
         var skipped = receipt.Items.Count - removed - failed;
         var title = cancelled ? Loc.Tr("Очистка остановлена")
@@ -400,8 +449,15 @@ public sealed partial class MainForm
             : Loc.Tr("Завершено · 100%");
         SetQuickProgress(donePct, barLabel, tone);
 
-        var summary = Loc.Tr($"Перемещено в корзину: {removed:N0} ({ByteSize.Format(receipt.RecycledBytes)}). Пропущено: {skipped:N0}. Ошибок: {failed:N0}.");
-        var note = removed > 0 ? Loc.Tr("Файлы в корзине занимают место до её очистки.") : "";
+        var summary = permanent
+            ? Loc.Tr($"Удалено навсегда: {removed:N0} ({ByteSize.Format(receipt.FreedBytes)}). Пропущено: {skipped:N0}. Ошибок: {failed:N0}.")
+            : Loc.Tr($"Перемещено в корзину: {removed:N0} ({ByteSize.Format(receipt.RecycledBytes)}). Пропущено: {skipped:N0}. Ошибок: {failed:N0}.");
+        Program.Trace($"quick-clean: clean done mode={(permanent ? "Permanent" : "Recycle")} removed={removed} skipped={skipped} failed={failed} bytes={(permanent ? receipt.FreedBytes : receipt.RecycledBytes)} cancelled={cancelled}");
+        var note = removed > 0
+            ? (permanent
+                ? Loc.Tr("Удалённые файлы не помещались в корзину.")
+                : Loc.Tr("Файлы в корзине занимают место до её очистки."))
+            : "";
         if (receipt.ObservedFreeSpaceDeltaBytes is { } delta && delta != 0)
         {
             var sign = delta > 0 ? "+" : "-";

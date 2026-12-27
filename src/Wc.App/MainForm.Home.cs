@@ -21,6 +21,9 @@ public sealed partial class MainForm
     private TableLayoutPanel _maintenanceQuickSlot = null!;
     private TableLayoutPanel _simpleQuickSlot = null!;
     private Control _simpleCleanupActions = null!;
+    private CheckBox _homeBrowserCaches = null!;
+    private bool _syncingBrowserCaches;
+    private bool _syncingPermanentDefault;
 
     private Panel MaintenanceLandingPage => _settings.AdvancedMode ? _pageMaintenance! : _pageHome;
 
@@ -51,7 +54,7 @@ public sealed partial class MainForm
 
     internal sealed record UpdateCaptions(Label Programs, Label Drivers);
     internal sealed record WeeklyView(Panel Page, TableLayoutPanel QuickSlot, Control Standard,
-        Label Result, Label PrivacySummary, Button PrivacyButton, UpdateCaptions Updates);
+        Label Result, Label PrivacySummary, Button PrivacyButton, UpdateCaptions Updates, CheckBox BrowserCaches);
 
     private Panel BuildSimpleHome()
     {
@@ -62,6 +65,14 @@ public sealed partial class MainForm
         _privacySummary = view.PrivacySummary;
         _homeResult = view.Result;
         _weeklyUpdates = view.Updates;
+        _homeBrowserCaches = view.BrowserCaches;
+        _homeBrowserCaches.CheckedChanged += (_, _) =>
+        {
+            if (_syncingBrowserCaches) return;
+            _syncingBrowserCaches = true;
+            try { _quickBrowserCaches.Checked = _homeBrowserCaches.Checked; }
+            finally { _syncingBrowserCaches = false; }
+        };
         return view.Page;
     }
 
@@ -88,10 +99,19 @@ public sealed partial class MainForm
     {
         var (page, grid, layout) = BuildHomeGrid(Loc.Tr("Обслуживание компьютера"),
             Loc.Tr("Проверка ничего не меняет. Вы решаете, что сделать после неё."));
+        var browserCaches = new WcCheckBox
+        {
+            Name = "HomeBrowserCaches",
+            Text = Loc.Tr("Добавить кэш закрытых браузеров"),
+            ForeColor = UiTheme.InkText,
+            AutoSize = true,
+            Margin = new Padding(0, 2, 0, 6),
+        };
         var standard = HomeCard(Loc.Tr("Обычная очистка"),
             Loc.Tr("Проверим временные файлы старше суток. Папки «Документы», «Изображения» и «Загрузки» не трогаем."),
             WcIconKind.Clean, true, out _,
-            TaskButton(Loc.Tr("Проверить файлы"), HomeTask.Standard, run, primary: true));
+            [TaskButton(Loc.Tr("Проверить файлы"), HomeTask.Standard, run, primary: true)],
+            extraOption: browserCaches);
         grid.Controls.Add(standard);
         var quick = CreateQuickCleanupSlot();
         quick.Visible = false;
@@ -102,19 +122,19 @@ public sealed partial class MainForm
         var system = HomeCard(Loc.Tr("Проверка системы"),
             Loc.Tr("Место на дисках и временные файлы. Подробно: ещё и Defender."),
             WcIconKind.Diagnostics, false, out _,
-            TaskButton(Loc.Tr("Быстрая"), HomeTask.QuickCheck, run),
-            TaskButton(Loc.Tr("Подробная"), HomeTask.DetailedCheck, run));
+            [TaskButton(Loc.Tr("Быстрая"), HomeTask.QuickCheck, run),
+            TaskButton(Loc.Tr("Подробная"), HomeTask.DetailedCheck, run)]);
         var privacyButton = TaskButton("", HomeTask.Privacy, run);
         var privacy = HomeCard(Loc.Tr("Приватность Windows"), "", WcIconKind.Privacy, false,
-            out var privacySummary, privacyButton);
+            out var privacySummary, [privacyButton]);
         SetPrivacyCaptions(privacyButton, privacySummary, hasPrivacySession);
         grid.Controls.Add(HomeCardPair(system, privacy));
 
         var icons = HomeCard(Loc.Tr("Значки Windows"),
             Loc.Tr("Верните скрытые значки или выберите файл с белым значком."),
             WcIconKind.Restore, false, out _,
-            TaskButton(Loc.Tr("Показать скрытые"), HomeTask.Icons, run),
-            TaskButton(Loc.Tr("Белые значки…"), HomeTask.BlankIcon, run));
+            [TaskButton(Loc.Tr("Показать скрытые"), HomeTask.Icons, run),
+            TaskButton(Loc.Tr("Белые значки…"), HomeTask.BlankIcon, run)]);
         grid.Controls.Add(icons);
 
         var result = UiTheme.StyleMuted(new Label { AutoSize = true, Dock = DockStyle.Fill, UseMnemonic = false }, 0, 0);
@@ -123,7 +143,7 @@ public sealed partial class MainForm
         result.Visible = false;
         layout.Controls.Add(result, 0, 2);
         layout.SizeChanged += (_, _) => result.MaximumSize = new Size(Math.Max(1, layout.ClientSize.Width - 32), 0);
-        return new WeeklyView(page, quick, standard, result, privacySummary, privacyButton, updates);
+        return new WeeklyView(page, quick, standard, result, privacySummary, privacyButton, updates, browserCaches);
     }
 
     private static Button TaskButton(string text, HomeTask task, Action<HomeTask> run, bool primary = false)
@@ -164,9 +184,10 @@ public sealed partial class MainForm
     private async Task StartSimpleCleanupAsync()
     {
         if (_busy) return;
-        // Opening the weekly task always starts with the advertised scope. A browser
-        // cache selection from an earlier visit must not carry over.
-        _quickBrowserCaches.Checked = false;
+        // Carry over the explicit browser-cache choice made on the main card before scanning.
+        _syncingBrowserCaches = true;
+        try { _quickBrowserCaches.Checked = _homeBrowserCaches.Checked; }
+        finally { _syncingBrowserCaches = false; }
         SetSimpleCleanupOpen(true);
         NavigateTo(_pageHome, runEnterHook: false);
         await RunQuickCleanupAsync(clean: false);
@@ -184,10 +205,10 @@ public sealed partial class MainForm
     {
         var apps = HomeCard(Loc.Tr("Программы"), Loc.Tr("WinGet проверит установленные программы."),
             WcIconKind.Apps, false, out var appCaption,
-            TaskButton(Loc.Tr("Проверить обновления программ"), HomeTask.Programs, run));
+            [TaskButton(Loc.Tr("Проверить обновления программ"), HomeTask.Programs, run)]);
         var drivers = HomeCard(Loc.Tr("Драйверы"), Loc.Tr("Поиск через Windows Update без установки."),
             WcIconKind.Refresh, false, out var driverCaption,
-            TaskButton(Loc.Tr("Проверить обновления драйверов"), HomeTask.Drivers, run));
+            [TaskButton(Loc.Tr("Проверить обновления драйверов"), HomeTask.Drivers, run)]);
         grid.Controls.Add(HomeCardPair(apps, drivers));
         return new UpdateCaptions(appCaption, driverCaption);
     }
@@ -264,7 +285,7 @@ public sealed partial class MainForm
     }
 
     private static Control HomeCard(string title, string copy, WcIconKind icon, bool featured,
-        out Label caption, params Control[] buttons)
+        out Label caption, Control[] buttons, Control? extraOption = null)
     {
         var surface = new WcSurfaceCard
         {
@@ -316,7 +337,13 @@ public sealed partial class MainForm
         body.SetRowSpan(glyph, 2);
         body.Controls.Add(heading, 1, 0);
         body.Controls.Add(description, 1, 1);
-        body.Controls.Add(actions, 0, 2);
+        var nextRow = 2;
+        if (extraOption is not null)
+        {
+            body.Controls.Add(extraOption, 1, nextRow);
+            nextRow++;
+        }
+        body.Controls.Add(actions, 0, nextRow);
         body.SetColumnSpan(actions, 2);
         if (featured)
         {
@@ -334,8 +361,8 @@ public sealed partial class MainForm
                 inline = next;
                 body.SuspendLayout();
                 body.SetColumnSpan(actions, inline ? 1 : 3);
-                body.SetRowSpan(actions, inline ? 2 : 1);
-                body.SetCellPosition(actions, inline ? new(2, 0) : new(0, 2));
+                body.SetRowSpan(actions, inline ? nextRow : 1);
+                body.SetCellPosition(actions, inline ? new(2, 0) : new(0, nextRow));
                 actions.Dock = inline ? DockStyle.None : DockStyle.Fill;
                 actions.Anchor = inline ? AnchorStyles.Right : AnchorStyles.Top | AnchorStyles.Left;
                 body.ResumeLayout(performLayout: true);
@@ -344,6 +371,7 @@ public sealed partial class MainForm
             var textSize = new Size(Math.Max(1, available - body.LogicalToDeviceUnits(leading) - trailing), 0);
             heading.MaximumSize = textSize;
             description.MaximumSize = textSize;
+            if (extraOption is not null) extraOption.MaximumSize = textSize;
             actions.MaximumSize = new Size(available, 0);
         }
         body.ClientSizeChanged += (_, _) => FitCard();

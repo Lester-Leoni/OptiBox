@@ -106,6 +106,23 @@ internal static class PackageUpdates
         approved.Length > 0 && approved.All(s => !string.IsNullOrWhiteSpace(s))
         && approved.SequenceEqual(current, StringComparer.Ordinal);
 
+    internal static bool IsOwnRuntimePackage(PackageOffer offer) =>
+        offer.Id.StartsWith("Microsoft.DotNet.", StringComparison.OrdinalIgnoreCase)
+        && offer.Id.EndsWith(".10", StringComparison.OrdinalIgnoreCase);
+
+    internal static PackageOffer[] SortForUpgrade(IReadOnlyList<PackageOffer> offers) =>
+        offers.OrderBy(IsOwnRuntimePackage).ToArray();
+
+    internal static string FormatWinGetError(InstallResultStatus status, int hresult) => hresult switch
+    {
+        unchecked((int)0x80073D28) => Loc.Tr($"WinGet: {status}, код 0x{hresult:X8} — требуются права администратора (пакетная служба)."),
+        unchecked((int)0x8A150030) => Loc.Tr($"WinGet: {status}, код 0x{hresult:X8} — не удалось удалить старую версию (часто требуются права администратора)."),
+        unchecked((int)0x80070005) => Loc.Tr($"WinGet: {status}, код 0x{hresult:X8} — отказано в доступе, требуются права администратора."),
+        unchecked((int)0x80070652) => Loc.Tr($"WinGet: {status}, код 0x{hresult:X8} — другая установка уже выполняется."),
+        unchecked((int)0x80070643) => Loc.Tr($"WinGet: {status}, код 0x{hresult:X8} — ошибка установщика Windows."),
+        _ => Loc.Tr($"WinGet: {status}, код 0x{hresult:X8}."),
+    };
+
     internal static async Task<PackageResult> InstallAsync(PackageOffer offer, Func<bool> cancelled,
         string[]? acceptedTerms = null, Action<PackageProgress>? onProgress = null)
     {
@@ -139,7 +156,7 @@ internal static class PackageUpdates
         {
             if (result.ExtendedErrorCode?.HResult is unchecked((int)0x800704C7) or unchecked((int)0x80004004))
                 return Cancelled() with { RestartRequired = reboot };
-            return new(false, reboot, Loc.Tr($"WinGet: {result.Status}, код 0x{result.ExtendedErrorCode?.HResult ?? 0:X8}."),
+            return new(false, reboot, FormatWinGetError(result.Status, result.ExtendedErrorCode?.HResult ?? 0),
                 NeedsAgreements: result.Status == InstallResultStatus.PackageAgreementsNotAccepted);
         }
 

@@ -1986,9 +1986,16 @@ public sealed partial class MainForm : Form
         _chkPermanentDefault.Checked = _settings.PermanentDeleteByDefault;
         _chkPermanentDefault.CheckedChanged += (_, _) =>
         {
-            _settings.PermanentDeleteByDefault = _chkPermanentDefault.Checked;
-            _chkPermanent.Checked = _settings.PermanentDeleteByDefault;
-            SaveSettings();
+            if (_syncingPermanentDefault) return;
+            _syncingPermanentDefault = true;
+            try
+            {
+                _settings.PermanentDeleteByDefault = _chkPermanentDefault.Checked;
+                _chkPermanent.Checked = _settings.PermanentDeleteByDefault;
+                _quickPermanent.Checked = _settings.PermanentDeleteByDefault;
+                SaveSettings();
+            }
+            finally { _syncingPermanentDefault = false; }
         };
         prefsStack.Controls.Add(_chkPermanentDefault);
 

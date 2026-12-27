@@ -30,6 +30,12 @@ public sealed partial class MainForm
         _ => Loc.Tr($"{checkedAt:g} · найдено обновлений: {count}.")
     };
 
+    internal static bool AllRequireManualWindowsUpdate(UpdateReport report) =>
+        !report.Cancelled
+        && report.Lines.Length > 0
+        && report.Lines.All(x => x.Installed
+            || string.Equals(x.Detail, Loc.Tr("Windows требует отдельного подтверждения."), StringComparison.Ordinal));
+
     private sealed class UpdatesDialog : Form
     {
         private readonly MainForm _owner;
@@ -204,6 +210,7 @@ public sealed partial class MainForm
                 completed = true;
                 HideDialogProgress();
                 FillList();
+                Program.Trace($"updates: scan source={(_drivers ? "wu" : "winget")} count={_offers.Length}");
                 _owner.SetUpdateSummary(_drivers, CheckedUpdatesSummary(_offers.Length, DateTime.Now));
                 RefreshSelection();
             }
@@ -217,6 +224,7 @@ public sealed partial class MainForm
             }
             catch (Exception ex)
             {
+                Program.Trace($"updates: scan error source={(_drivers ? "wu" : "winget")} hr=0x{ex.HResult:X8}");
                 if (!IsDisposed)
                 {
                     _status.Text = ex.HResult == unchecked((int)0x80040154) && !_drivers
@@ -246,10 +254,12 @@ public sealed partial class MainForm
             foreach (var offer in _offers)
             {
                 var excluded = Excluded(offer);
+                var isRuntime = offer.Package is { } pkg && PackageUpdates.IsOwnRuntimePackage(pkg);
                 _checklist.AddItem(new WcCheckListItem(offer.Title, Subtitle: offer.Subtitle,
                     RightHint: excluded ? Loc.Tr("Исключено")
+                        : isRuntime ? Loc.Tr("Закроет OptiBox")
                         : DriverHint(offer),
-                    RightHintColor: UiTheme.Muted), isChecked: false);
+                    RightHintColor: isRuntime && !excluded ? UiTheme.Warning : UiTheme.Muted), isChecked: false);
             }
         }
 
@@ -370,7 +380,8 @@ public sealed partial class MainForm
                 else
                 {
                     long lastUiTick = 0;
-                    report = await UpdateFlow.ProgramsAsync(selected.Select(x => x.Package!).ToArray(),
+                    var ordered = PackageUpdates.SortForUpgrade(selected.Select(x => x.Package!).ToArray());
+                    report = await UpdateFlow.ProgramsAsync(ordered,
                         () => _cancel, (package, terms, onProg) => Task.Run(() =>
                             PackageUpdates.InstallAsync(package, () => _cancel, terms, onProg)),
                         package => Task.Run(() => PackageUpdates.ReadAgreements(package)),
@@ -402,18 +413,28 @@ public sealed partial class MainForm
             _receipt.Text = string.Join(Environment.NewLine, report.Lines.Select((row, index) => $"{index + 1}. {row}"));
             _receipt.Visible = true;
             var installedCount = report.Lines.Count(x => x.Installed);
-            var endTone = report.Cancelled ? UiTheme.Warning
+            var manualWindowsUpdateOnly = _drivers
+                && installedCount < report.Lines.Length
+                && AllRequireManualWindowsUpdate(report);
+            var endTone = report.Cancelled || manualWindowsUpdateOnly ? UiTheme.Warning
                 : installedCount < report.Lines.Length ? UiTheme.Danger : UiTheme.Success;
             var endPct = report.Cancelled
                 ? Math.Clamp((int)Math.Round(installedCount * 100.0 / Math.Max(1, report.Lines.Length)), 0, 100)
                 : 100;
             SetDialogProgress(endPct, report.Cancelled
                 ? Loc.Tr($"Остановлено · {endPct}%")
-                : installedCount < report.Lines.Length
-                    ? Loc.Tr($"Завершено с ошибками ({installedCount} из {report.Lines.Length})")
-                    : Loc.Tr("Готово · 100%"), endTone);
+                : manualWindowsUpdateOnly
+                    ? Loc.Tr($"Требуется действие в Windows Update ({report.Lines.Length - installedCount})")
+                    : installedCount < report.Lines.Length
+                        ? Loc.Tr($"Завершено с ошибками ({installedCount} из {report.Lines.Length})")
+                        : Loc.Tr("Готово · 100%"), endTone);
             _status.Text = report.Summary + " " + Loc.Tr("Итог есть в журнале до закрытия OptiBox. Отката обновлений здесь нет.");
             _owner.SetUpdateSummary(_drivers, report.Summary);
+            Program.Trace($"updates: done source={(_drivers ? "wu" : "winget")} ok={installedCount} total={report.Lines.Length} cancelled={report.Cancelled} manualWu={manualWindowsUpdateOnly}");
+            foreach (var row in report.Lines)
+            {
+                if (!row.Installed) Program.Trace($"updates: item {row}");
+            }
             // Session log only. Never inject an irreversible installer event into the
             // reversible DPAPI journal, and never store installer arguments or URLs.
             _owner.AppendLog(_owner._logJournal, $"{Text} · {report.Summary} " + Loc.Tr("Без отката в OptiBox."));
@@ -426,8 +447,13 @@ public sealed partial class MainForm
             var note = _drivers
                 ? Loc.Tr("Источник: Windows Update. Потребуется подтверждение прав и проверка точки восстановления.")
                 : Loc.Tr("Источник: WinGet. Программы могут закрыться. Может потребоваться перезагрузка.");
+            if (!_drivers && !Wc.Core.Platform.NativeProcess.IsElevated())
+                note += Environment.NewLine + Loc.Tr("OptiBox запущен без прав администратора: часть установщиков запросит UAC, а пакеты вроде WSL или системных MSI могут потребовать запуска от имени администратора.");
+            if (!_drivers && selected.Any(x => x.Package is { } pkg && PackageUpdates.IsOwnRuntimePackage(pkg)))
+                note += Environment.NewLine + Loc.Tr("Внимание: обновление .NET 10 может закрыть OptiBox (Windows Restart Manager) — оно поставлено в конец очереди.");
             var rows = selected.Select(x => x.Title + " • " + UpdateFlow.SingleLine(x.Subtitle) +
-                (DriverHint(x) is { } hint ? " • " + hint : ""));
+                (x.Package is { } pkg && PackageUpdates.IsOwnRuntimePackage(pkg) ? " • " + Loc.Tr("Закроет OptiBox")
+                    : DriverHint(x) is { } hint ? " • " + hint : ""));
             return Review(question, note + Environment.NewLine + Environment.NewLine +
                 string.Join(Environment.NewLine, rows), Loc.Tr("Установить выбранные"), Loc.Tr("Назад"));
         }

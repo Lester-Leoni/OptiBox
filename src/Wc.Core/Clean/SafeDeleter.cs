@@ -19,8 +19,8 @@ public readonly record struct CleanFileIdentity(ulong Volume, ulong Low, ulong H
 /// Recycling has its own narrow interface and requires an individual positive receipt.</summary>
 public sealed class SafeDeleter
 {
-    private const int AuditRotateBytes = 2 * 1024 * 1024;
-    private const int AuditKeepRotated = 2;
+    private const int AuditRotateBytes = 4 * 1024 * 1024;
+    private const int AuditKeepRotated = 7;
     private readonly string _auditDir;
     private int _auditWriteFailures;
     internal delegate IReadOnlyDictionary<string, DeleteOutcome> RecycleBatch(

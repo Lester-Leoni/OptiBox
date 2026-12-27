@@ -70,17 +70,65 @@ public sealed class WeeklyDashboardTests
         Loc.SetLanguage(language);
         var normal = MainForm.ConfirmQuickText(17, 2048, false);
         var plus = MainForm.ConfirmQuickText(17, 2048, true);
+        var permanent = MainForm.ConfirmQuickText(17, 2048, false, permanent: true);
         string cache = language == UiLanguage.Russian ? "браузеров" : "browsers";
         Assert.DoesNotContain(cache, normal);
         Assert.Contains(cache, plus);
         Assert.Contains("17", normal);
         Assert.Contains(language == UiLanguage.Russian ? "занимают место" : "take up space", normal);
+        Assert.Contains(language == UiLanguage.Russian ? "безвозвратно" : "permanently", permanent);
+        Assert.DoesNotContain(language == UiLanguage.Russian ? "занимают место" : "take up space", permanent);
         Assert.NotEqual(0, UiTheme.AppBigIcon.Width);
         Assert.NotEqual(0, UiTheme.AppSmallIcon.Width);
         Assert.NotEqual(MainForm.CheckedUpdatesSummary(-1, DateTime.UnixEpoch),
             MainForm.CheckedUpdatesSummary(0, DateTime.UnixEpoch));
         Assert.Contains("23", MainForm.CheckedUpdatesSummary(23, DateTime.UnixEpoch));
     });
+
+    [Theory]
+    [InlineData(UiLanguage.Russian)]
+    [InlineData(UiLanguage.English)]
+    public void UpdateHelpersClassifyRuntimeErrorsAndManualDriverConfirmation(UiLanguage language)
+    {
+        var previous = Loc.Language;
+        Loc.SetLanguage(language);
+        try
+        {
+            var app = new PackageOffer("Pandoc", "JohnMacFarlane.Pandoc", "JohnMacFarlane.Pandoc", "3.13", "3.15", "winget", "");
+            var runtime = new PackageOffer("Microsoft Windows Desktop Runtime 10", "Microsoft.DotNet.DesktopRuntime.10", "Microsoft.DotNet.DesktopRuntime.10", "10.0.15", "10.0.16", "winget", "");
+            var otherRuntime = new PackageOffer("Microsoft Windows Desktop Runtime 8", "Microsoft.DotNet.DesktopRuntime.8", "Microsoft.DotNet.DesktopRuntime.8", "8.0.10", "8.0.11", "winget", "");
+
+            Assert.True(PackageUpdates.IsOwnRuntimePackage(runtime));
+            Assert.False(PackageUpdates.IsOwnRuntimePackage(otherRuntime));
+            Assert.False(PackageUpdates.IsOwnRuntimePackage(app));
+
+            var ordered = PackageUpdates.SortForUpgrade([runtime, app, otherRuntime]);
+            Assert.Equal(runtime.Id, ordered[^1].Id);
+
+            var wslErr = PackageUpdates.FormatWinGetError(Microsoft.Management.Deployment.InstallResultStatus.InstallError, unchecked((int)0x80073D28));
+            var pandocErr = PackageUpdates.FormatWinGetError(Microsoft.Management.Deployment.InstallResultStatus.InstallError, unchecked((int)0x8A150030));
+            var unknownErr = PackageUpdates.FormatWinGetError(Microsoft.Management.Deployment.InstallResultStatus.InstallError, 0x1234);
+            Assert.Contains("0x80073D28", wslErr);
+            Assert.Contains(language == UiLanguage.Russian ? "права администратора" : "administrator privileges", wslErr);
+            Assert.Contains("0x8A150030", pandocErr);
+            Assert.Contains(language == UiLanguage.Russian ? "удалить старую версию" : "uninstall the previous version", pandocErr);
+            Assert.Contains("0x00001234", unknownErr);
+
+            var manual = new UpdateReport([new("HP", false, Loc.Tr("Windows требует отдельного подтверждения."))], false, false);
+            var mixed = new UpdateReport([
+                new("HP", false, Loc.Tr("Windows требует отдельного подтверждения.")),
+                new("GPU", false, "Error")
+            ], false, false);
+            var cancelled = new UpdateReport([new("HP", false, Loc.Tr("Windows требует отдельного подтверждения."))], false, true);
+            Assert.True(MainForm.AllRequireManualWindowsUpdate(manual));
+            Assert.False(MainForm.AllRequireManualWindowsUpdate(mixed));
+            Assert.False(MainForm.AllRequireManualWindowsUpdate(cancelled));
+        }
+        finally
+        {
+            Loc.SetLanguage(previous);
+        }
+    }
 
     [Theory]
     [InlineData(false)]
@@ -168,6 +216,9 @@ public sealed class WeeklyDashboardTests
         Assert.Equal(8, buttons.Length);
         Assert.Single(buttons, b => b.Name == "HomeIcons");
         Assert.Single(buttons, b => b.Name == "HomeBlankIcon");
+        Assert.Equal("HomeBrowserCaches", board.BrowserCaches.Name);
+        Assert.False(board.BrowserCaches.Checked);
+        Assert.True(board.BrowserCaches.Visible);
         using var picker = MainForm.CreateIconPicker();
         Assert.False(picker.DereferenceLinks || picker.Multiselect || picker.AddToRecent || picker.AddExtension);
         Assert.True(picker.CheckFileExists && picker.CheckPathExists && picker.RestoreDirectory);

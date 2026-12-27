@@ -281,5 +281,14 @@ internal static class EnHome
         ("Завершено с ошибками: {0:N0}", "Completed with errors: {0:N0}"),
         ("Удалено навсегда: {0:N0} ({1}). Пропущено: {2:N0}. Ошибок: {3:N0}.", "Permanently deleted: {0:N0} ({1}). Skipped: {2:N0}. Errors: {3:N0}."),
         ("Удалённые файлы не помещались в корзину.", "Deleted files bypassed the Recycle Bin."),
+        ("WinGet: {0}, код 0x{1:X8} — требуются права администратора (пакетная служба).", "WinGet: {0}, code 0x{1:X8} — administrator privileges are required (packaged service)."),
+        ("WinGet: {0}, код 0x{1:X8} — не удалось удалить старую версию (часто требуются права администратора).", "WinGet: {0}, code 0x{1:X8} — failed to uninstall the previous version (often requires administrator privileges)."),
+        ("WinGet: {0}, код 0x{1:X8} — отказано в доступе, требуются права администратора.", "WinGet: {0}, code 0x{1:X8} — access denied; administrator privileges are required."),
+        ("WinGet: {0}, код 0x{1:X8} — другая установка уже выполняется.", "WinGet: {0}, code 0x{1:X8} — another installation is already in progress."),
+        ("WinGet: {0}, код 0x{1:X8} — ошибка установщика Windows.", "WinGet: {0}, code 0x{1:X8} — Windows Installer error."),
+        ("Закроет OptiBox", "May close OptiBox"),
+        ("Внимание: обновление .NET 10 может закрыть OptiBox (Windows Restart Manager) — оно поставлено в конец очереди.", "Note: updating .NET 10 may close OptiBox (Windows Restart Manager) — it has been placed at the end of the queue."),
+        ("OptiBox запущен без прав администратора: часть установщиков запросит UAC, а пакеты вроде WSL или системных MSI могут потребовать запуска от имени администратора.", "OptiBox is running without administrator privileges: some installers will prompt for UAC, and packages such as WSL or system MSI installers may require running OptiBox as administrator."),
+        ("Требуется действие в Windows Update ({0})", "Action required in Windows Update ({0})"),
     ];
 }
