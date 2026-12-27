@@ -88,7 +88,9 @@ Check ($pipeline.Contains('WinGet-NOTICES.txt') -and $pipeline.Contains('OptiBox
 Check ($pipeline.Contains('sourceSha256 = $sourceFingerprint')) 'source identity'
 MustPrecede $pipeline 'if ($SkipTests -and -not $SkipPublish)' '& dotnet publish'
 MustPrecede $pipeline '& dotnet publish' 'Invoke-CatalogCheck $exe $which'
-MustPrecede $pipeline "Invoke-CatalogCheck $([char]36)exe ''" 'Compress-Archive -LiteralPath'
+MustPrecede $pipeline "Invoke-CatalogCheck $([char]36)exe ''" 'New-DeploymentZip $zipPath $appOut'
+MustPrecede $pipeline 'New-DeploymentZip $zipPath $appOut' 'Assert-Package $zipPath $hashes'
+Check ($pipeline.Contains("'-p:NuGetLockFilePath=packages.publish.lock.json', '-p:RestoreLockedMode=true'")) 'publish uses separate locked restore'
 MustPrecede $pipeline 'Assert-Package $zipPath $hashes' '[IO.Directory]::Move($appOut, $finalApp)'
 MustPrecede $pipeline 'Assert-Package $zipPath $hashes' '[IO.File]::Move($zipPath, $finalZip)'
 foreach ($docName in @('README.md', 'AGENTS.md', 'КАРТА_ПРОЕКТА.md')) {

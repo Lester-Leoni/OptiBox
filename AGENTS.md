@@ -24,7 +24,7 @@
    Ориентиры для `3.0.0-alpha18` после [повторного аудита 19 пунктов](docs/REAUDIT_19.md) в обычной сессии без повышения прав
    - `Wc.Core`, `Wc.Agent`, `Wc.App`, `Wc.Tests` — `Release`, `0` ошибок, `0` предупреждений.
    - `OptiBox.exe --validate-catalogs catalog` и embedded — `6 file(s), 240 entries, errors 0, warnings 0` (5 rule-каталогов + `en.json`: основные три дают `174` записи, `apps-install.json` `48`, `apps-oem.json` `18`).
-   - `tests\ReleaseSafety.Static.ps1` — `[OK] 54 static release checks`.
+   - `tests\ReleaseSafety.Static.ps1` — `[OK] 56 static release checks`. Ещё 4 проверки упаковки запускаются из `build.ps1` на временных файлах.
    - `Wc.Tests` — `1212` пройдено, `10` пропущено (`[LiveFact]`), `0` провалено (`1222` всего). Сверять имена пропущенных тестов по свежему TRX и правилам `build.ps1`.
 3. **Перед любым изменением:**
    - Проверить затронутую подсистему в [docs/TECHNICAL.md](docs/TECHNICAL.md) и [КАРТА_ПРОЕКТА.md](КАРТА_ПРОЕКТА.md).
@@ -48,7 +48,7 @@
 | `src/Wc.Agent/` | Да | Dev/test-хост для `AgentHost` (`1` `.cs` файл) |
 | `src/Wc.App/` | Да | WinForms UI (`51` `.cs` файл: `48` в корне + `3` в `Cli/`, `asInvoker`, single-file `OptiBox.exe`, Clean Dark UI) |
 | `catalog/` | Да | 5 rule-файлов (`240` записей правил: `61`+`81`+`32` основных, `apps-install.json` `48`, `apps-oem.json` `18`) + `40` `protectedPackages`, `SCHEMA.md`, `i18n/en.json` (`174` заголовка + `13` групп); gate — `6 files / 240 entries` |
-| `tests/` | Да | `ReleaseSafety.Static.ps1` (`54` проверки) + `Wc.Tests/` (`73` файла `.cs`, `1222` теста) |
+| `tests/` | Да | `ReleaseSafety.Static.ps1` (`56` проверок) + `BuildPackaging.Tests.ps1` (`4` проверки) + `Wc.Tests/` (`73` файла `.cs`, `1222` теста) |
 | `tools/` | Да | Исторические генераторы `gen-cleaning.ps1`, `gen-apps.ps1` (закрыты `-AllowHistoricalRun`); ручные артефакты для приёмки на VM `VmAcceptance/` (`TestV3Installer` + `Invoke-OptiBoxVmChecks.ps1` — не собираются `build.ps1` и не попадают в `app/`/`dist/`) |
 | `app/`, `dist/` | Ignored | Пакеты для ручной проверки создаются только по явному запросу владельца. `-SkipPublish` их не обновляет. |
 | `_kudu_review/` | Ignored | Внешняя MIT-база для `tools/gen-cleaning.ps1`. **Не трогать.** |
@@ -91,6 +91,7 @@ $env:WC_RUN_LIVE_TESTS = '1'; dotnet test .\tests\Wc.Tests\Wc.Tests.csproj -c Re
 
 ## 5. Известные подводные камни и оставшиеся проверки на VM
 
+- Для `dotnet publish` в обоих режимах используются отдельные `src/Wc.App/packages.publish.lock.json` и `src/Wc.Core/packages.publish.lock.json` в locked mode. Обычные `packages.lock.json` служат для сборки проектов. Сохранять оба набора в отпечатке исходников. Проверено с SDK `10.0.405`. При обновлении SDK сверять версию `Microsoft.NET.ILLink.Tasks`.
 - **Запущенный `app\OptiBox.exe` блокирует публикацию:** закрой его перед новым `.\build.ps1`.
 - **`WinExe` exit codes в PS 5.1:** вызывай `OptiBox.exe --validate-catalogs` через `ProcessStartInfo` (как в `build.ps1`), а не через `&`.
 - **Пункты, требующие одноразовой Windows VM:** см. раздел 9 в [docs/TECHNICAL.md](docs/TECHNICAL.md) (подкаталоги CEF игровых лаунчеров, `setup.ps1`/`install.ps1` на путях с пробелами, `WC_RUN_LIVE_TESTS=1`, составной USB-диск, экспорт WSL `.tar`, DPI 125–200%).

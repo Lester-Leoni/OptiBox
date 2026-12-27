@@ -198,6 +198,40 @@ function Assert-DeploymentFiles([string]$Dir, [string[]]$Names) {
     }
 }
 
+# Windows PowerShell 5.1 Compress-Archive opens every input exclusively.
+# Permit other readers, never writers. Retry only Windows sharing/lock violations.
+function Open-PackageInput([string]$Path, [int]$Retries = 40) {
+    for ($attempt = 0; ; $attempt++) {
+        try {
+            return [IO.File]::Open($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
+        } catch [IO.IOException] {
+            $code = $_.Exception.GetBaseException().HResult -band 0xffff
+            if ($code -notin @(32, 33) -or $attempt -ge $Retries) { throw }
+            Start-Sleep -Milliseconds 250
+        }
+    }
+}
+
+function Get-PackageDigest([string]$Path) {
+    $stream = Open-PackageInput $Path
+    try { return (Get-FileHash -InputStream $stream -Algorithm SHA256).Hash }
+    finally { $stream.Dispose() }
+}
+
+function New-DeploymentZip([string]$ZipFile, [string]$SourceDir, [string[]]$Names) {
+    Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+    $zip = [IO.Compression.ZipFile]::Open($ZipFile, [IO.Compression.ZipArchiveMode]::Create)
+    try {
+        foreach ($name in $Names) {
+            $source = Open-PackageInput (Join-Path $SourceDir $name)
+            try {
+                $target = $zip.CreateEntry($name).Open()
+                try { $source.CopyTo($target) } finally { $target.Dispose() }
+            } finally { $source.Dispose() }
+        }
+    } finally { $zip.Dispose() }
+}
+
 function Assert-Package([string]$ZipFile, [hashtable]$Expected) {
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $zip = [IO.Compression.ZipFile]::OpenRead($ZipFile)
@@ -215,6 +249,10 @@ function Assert-Package([string]$ZipFile, [hashtable]$Expected) {
     } finally { $zip.Dispose() }
 }
 
+if (-not $SkipTests) {
+    & (Join-Path $root 'tests\BuildPackaging.Tests.ps1')
+}
+
 if (-not $SkipPublish) {
     $flavor = if ($Portable) { 'portable' } else { 'deploy' }
     $dist = Join-Path $root 'dist'
@@ -227,7 +265,10 @@ if (-not $SkipPublish) {
     [void](New-Item -ItemType Directory -Path $stage)
     $appOut = Join-Path $stage 'app'
 
-    $publishArgs = @('-c', $Configuration, '-r', 'win-x64', '-p:PublishSingleFile=true', '-p:DebugType=none')
+    # NuGet resolves this relative filename per project. Single-file/RID restore
+    # adds ILLink and win-x64 targets that do not belong in the normal lock files.
+    $publishArgs = @('-c', $Configuration, '-r', 'win-x64', '-p:PublishSingleFile=true', '-p:DebugType=none',
+        '-p:NuGetLockFilePath=packages.publish.lock.json', '-p:RestoreLockedMode=true')
     if ($Portable) {
         $publishArgs += @('--self-contained', 'true', '-p:EnableCompressionInSingleFile=true', '-p:IncludeNativeLibrariesForSelfExtract=true')
     } else {
@@ -302,7 +343,7 @@ if (-not $SkipPublish) {
     Invoke-CatalogCheck $exe ''
     if ((Get-SourceFingerprint) -ne $sourceFingerprint) { throw 'Inputs changed during build. Start a fresh build.' }
     $hashes = @{}
-    foreach ($name in $names) { $hashes[$name] = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $appOut $name)).Hash }
+    foreach ($name in $names) { $hashes[$name] = Get-PackageDigest (Join-Path $appOut $name) }
     $manifest = [ordered]@{
         schema = 1; product = 'OptiBox'; version = $version; sdk = $dotnetSdk; tfm = $tfm
         configuration = $Configuration; flavor = $flavor; rid = 'win-x64'; sourceSha256 = $sourceFingerprint
@@ -313,11 +354,10 @@ if (-not $SkipPublish) {
     $manifestName = 'OptiBox-release.json'
     $manifestPath = Join-Path $appOut $manifestName
     [IO.File]::WriteAllText($manifestPath, ($manifest | ConvertTo-Json -Depth 4), [Text.UTF8Encoding]::new($true))
-    $hashes[$manifestName] = (Get-FileHash -Algorithm SHA256 -LiteralPath $manifestPath).Hash
-    $publishFiles = @($hashes.Keys | ForEach-Object { Join-Path $appOut $_ })
-    Compress-Archive -LiteralPath $publishFiles -DestinationPath $zipPath
+    $hashes[$manifestName] = Get-PackageDigest $manifestPath
+    New-DeploymentZip $zipPath $appOut ($names + @($manifestName))
     Assert-Package $zipPath $hashes
-    $zipDigest = (Get-FileHash -Algorithm SHA256 -LiteralPath $zipPath).Hash
+    $zipDigest = Get-PackageDigest $zipPath
 
     # The installable tree and archive are both valid before either goes live.
     # Never recursively clear app\. Keep any previous pair under dist for rollback.

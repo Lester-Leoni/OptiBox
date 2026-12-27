@@ -154,6 +154,8 @@ dotnet test .\tests\Wc.Tests\Wc.Tests.csproj -c Release --nologo --filter "Catal
 ```
 
 - **GitHub Actions CI (`.github/workflows/ci.yml`):** запускает `.\build.ps1 -SkipPublish` на `windows-latest` для `main` и `master` (`permissions: contents: read`), затем проверяет `dotnet list package --vulnerable --include-transitive --format json` с падением job при найденных уязвимостях. NuGet lock-файлы включены (`RestorePackagesWithLockFile`, сборка с `RestoreLockedMode=true`), `TreatWarningsAsErrors=true`. На elevated-раннерах 10 тестов с `[NonElevatedFact]` / Display-ограничением ожидаемо пропускаются (`$expectedNonElevatedSkips` в `build.ps1`) — для их фактического прогона нужен non-elevated терминал.
+- Обычная сборка использует `packages.lock.json`. Публикация `deploy` и `portable` задаёт `NuGetLockFilePath=packages.publish.lock.json` отдельно для каждого проекта `Wc.App` и `Wc.Core`. Оба режима требуют `RestoreLockedMode=true`. NuGet добавляет в граф публикации цели `win-x64` и `Microsoft.NET.ILLink.Tasks` (10.0.16 при SDK 10.0.405). При изменении SDK или зависимостей пересмотреть оба графа. Все lock-файлы входят в `sourceSha256`.
+- `Open-PackageInput` допускает параллельное чтение файлов. Только при кодах Windows 32 и 33 повторяет открытие до 40 раз с интервалом 250 мс. `New-DeploymentZip` записывает файлы потоком через `ZipArchive`. `Assert-Package` проверяет состав и каждый SHA-256 до замены результатов. Сценарий `tests/BuildPackaging.Tests.ps1` запускается из `build.ps1` вместе с офлайн-проверками. Он моделирует параллельное чтение, неверный хеш и два варианта блокировки файла.
 - **Упаковка и подпись:** `setup.ps1` (pre-elevation проверка с `Format-QuotedArgs` и полным путём System32 `powershell.exe`) → `install.ps1` (Admin-only ACL, без модификации хранилища сертификатов и без удаления неизвестных файлов). Неподписанные/dev-артефакты всегда маркируются `-TEST.zip`.
 - **Точки отката на GitHub:**
   - `pre-audit-remediation` (`9d63c85`) — состояние до волн исправлений A–D.
@@ -249,4 +251,4 @@ dotnet test .\tests\Wc.Tests\Wc.Tests.csproj -c Release --nologo --filter "Catal
 
 ### Проверка исходников
 
-`.\build.ps1 -SkipPublish` собрал четыре проекта Release без ошибок и предупреждений. Проверены каталоги на диске и в сборке (6 файлов, 240 записей каждый раз), пройдено 54/54 статических проверок. В обычной сессии из 1222 тестов прошли 1212, пропущено 10 `[LiveFact]`, провалов нет. Живые сценарии из §9 и [дополнения §4.6](VM_ACCEPTANCE_V3.md) остаются открытыми.
+`.\build.ps1 -SkipPublish` собрал четыре проекта Release без ошибок и предупреждений. Проверены каталоги на диске и в сборке (6 файлов, 240 записей каждый раз), после исправления упаковки пройдено 56/56 статических проверок и 4/4 проверки упаковки. В обычной сессии из 1222 тестов прошли 1212, пропущено 10 `[LiveFact]`, провалов нет. Живые сценарии из §9 и [дополнения §4.6](VM_ACCEPTANCE_V3.md) остаются открытыми.
