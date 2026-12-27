@@ -166,7 +166,8 @@ public static class FileLockInspector
                 return (true, Loc.Tr("Процесс уже завершился."));
 
             proc.Kill(entireProcessTree: false);
-            proc.WaitForExit(3000);
+            if (!proc.WaitForExit(3000))
+                return (false, Loc.Tr($"Процесс {target.ProcessName} (PID {target.Pid}) ещё завершается — повторите проверку."));
             return (true, Loc.Tr($"Процесс {target.ProcessName} (PID {target.Pid}) завершён."));
         }
         catch (ArgumentException)

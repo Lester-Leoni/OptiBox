@@ -53,6 +53,17 @@ public sealed class AppInventoryTests
     }
 
     [Fact]
+    public void Win32DesktopRemovalAlwaysUsesWindowsSettings()
+    {
+        var win32 = Pc();
+        Assert.True(MainForm.ApplicationsPage.DesktopNeedsWindowsSettings(win32));
+        var msi = win32 with { Type = AppType.Msi, Id = "{12345678-1234-1234-1234-123456789012}" };
+        Assert.False(MainForm.ApplicationsPage.DesktopNeedsWindowsSettings(msi));
+        Assert.True(MainForm.ApplicationsPage.DesktopNeedsWindowsSettings(msi with { Id = "not-a-guid" }));
+        Assert.False(MainForm.ApplicationsPage.DesktopNeedsWindowsSettings(App()));
+    }
+
+    [Fact]
     public void MultipleVersionsDoNotBecomeOneAction()
     {
         var list = AppInventory.Collect(Sid, new Dictionary<AppOrigin, Func<IEnumerable<AppRecord?>>>

@@ -91,6 +91,7 @@ public static class CatalogValidator
     [
         "id", "category", "group", "title", "risk", "defaultSelected", "requiresAdmin",
         "requiresReboot", "applicability", "verification", "payload", "paths", "skipIfRunning",
+        "skipIfPendingReboot",
     ];
 
     private static readonly string[] ApplicabilityFields = ["minBuild", "maxBuild"];
@@ -121,6 +122,26 @@ public static class CatalogValidator
     private static readonly Regex CleaningArea = new(
         @"(cache|temp|tmp|logs?|dump|storage|store|data|daemon|src|checkouts|host|vm|emoji|recent|download)",
         RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+
+    /// <summary>W7: the only cleaning targets directly under the system drive root. They are
+    /// allowlisted by EXACT template (no wildcards, no subpaths) because their leaf names do not
+    /// match the generic cleaning-area vocabulary and $Windows.~WS contains a '~'. Windows.old is
+    /// deliberately NOT here: it is only measured and handed off to cleanmgr.</summary>
+    private static readonly string[] SystemRootTargetTemplates =
+    [
+        "${SYSTEMDRIVE}/$WinREAgent",
+        "${SYSTEMDRIVE}/$SysReset",
+        "${SYSTEMDRIVE}/$Windows.~WS",
+        "${SYSTEMDRIVE}/$GetCurrent",
+        "${SYSTEMDRIVE}/ESD",
+        "${SYSTEMDRIVE}/PerfLogs",
+    ];
+
+    internal static bool IsSystemRootTargetTemplate(string template)
+    {
+        var normalized = template.Replace('\\', '/').TrimEnd('/');
+        return SystemRootTargetTemplates.Any(t => string.Equals(t, normalized, StringComparison.OrdinalIgnoreCase));
+    }
 
     private static readonly Regex ProcessImage = new(@"^[\w.\- ]{1,64}\.exe$", RegexOptions.CultureInvariant);
     private static readonly Regex Cyrillic = new("[А-Яа-яЁё]", RegexOptions.CultureInvariant);
@@ -166,7 +187,16 @@ public static class CatalogValidator
                 overlays.Add(new(Path.GetFileName(path), File.ReadAllText(path)));
         }
 
+        string? installJson = null, oemJson = null;
+        var installPath = Path.Combine(dir, "apps-install.json");
+        var oemPath = Path.Combine(dir, "apps-oem.json");
+        if (File.Exists(installPath)) installJson = File.ReadAllText(installPath);
+        else report.Error("file-missing", $"apps-install.json: file not found in {dir}");
+        if (File.Exists(oemPath)) oemJson = File.ReadAllText(oemPath);
+        else report.Error("file-missing", $"apps-oem.json: file not found in {dir}");
+
         ValidateCore(catalogs, overlays, report, at);
+        ValidatePlanV2Catalogs(installJson, oemJson, report);
         return report;
     }
 
@@ -193,8 +223,42 @@ public static class CatalogValidator
             report.Error("embedded", $"{EmbeddedCatalog.EnglishOverlay}: {ex.Message}");
         }
 
+        string? installJson = null, oemJson = null;
+        try { installJson = EmbeddedCatalog.ReadText("apps-install.json"); }
+        catch (Exception ex) { report.Error("embedded", $"apps-install.json: {ex.Message}"); }
+        try { oemJson = EmbeddedCatalog.ReadText("apps-oem.json"); }
+        catch (Exception ex) { report.Error("embedded", $"apps-oem.json: {ex.Message}"); }
+
         ValidateCore(catalogs, overlays, report, at);
+        ValidatePlanV2Catalogs(installJson, oemJson, report);
         return report;
+    }
+
+    /// <summary>Curated install (W11) and OEM (W14) closed lists: strict store parsers plus
+    /// cross-file ID uniqueness against the three core catalogs and install/OEM duplicates.</summary>
+    private static void ValidatePlanV2Catalogs(string? installJson, string? oemJson, CatalogReport report)
+    {
+        var allIds = new HashSet<string>(report.EntryIds, StringComparer.OrdinalIgnoreCase);
+        InstallCatalogDocument? install = null;
+        OemCatalogDocument? oem = null;
+        if (installJson is not null)
+        {
+            try { install = InstallCatalogStore.Parse(installJson); report.FilesChecked++; report.EntriesChecked += install.Entries.Count; }
+            catch (Exception ex) when (ex is JsonException or InvalidOperationException or ArgumentException)
+            { report.Error("install-catalog", $"apps-install.json: {ex.Message}"); }
+        }
+        if (oemJson is not null)
+        {
+            try { oem = OemCatalogStore.Parse(oemJson); report.FilesChecked++; report.EntriesChecked += oem.Entries.Count; }
+            catch (Exception ex) when (ex is JsonException or InvalidOperationException or ArgumentException)
+            { report.Error("oem-catalog", $"apps-oem.json: {ex.Message}"); }
+        }
+        if (install is not null)
+            foreach (var e in install.Entries)
+                if (!allIds.Add(e.Id)) report.Error("duplicate-id", $"duplicate entry id across catalogs: {e.Id}");
+        if (oem is not null)
+            foreach (var e in oem.Entries)
+                if (!allIds.Add(e.Id)) report.Error("duplicate-id", $"duplicate entry id across catalogs: {e.Id}");
     }
 
     /// <summary>Single catalog text (tests, one-off checks).</summary>
@@ -489,6 +553,13 @@ public static class CatalogValidator
                 ValidateMinAgeZero(pl, tpl, risk, requiresAdmin, hasSkipIfRunning, evidence, r);
         }
 
+        if (Has(e, "skipIfPendingReboot"))
+        {
+            var pending = e.GetProperty("skipIfPendingReboot");
+            if (pending.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                r.Error("skip-if-pending-reboot", $"{label}: skipIfPendingReboot must be a boolean");
+        }
+
         if (!e.TryGetProperty("skipIfRunning", out var skip) || skip.ValueKind == JsonValueKind.Null) return;
         if (skip.ValueKind != JsonValueKind.Array)
         {
@@ -536,10 +607,15 @@ public static class CatalogValidator
         if (BadPathChar.IsMatch(tpl))
             r.Error("clean-path", $"{label}: invalid character in path template: {tpl}");
 
+        var systemRootTarget = IsSystemRootTargetTemplate(tpl);
+        if (tpl.Replace('\\', '/').TrimEnd('/').EndsWith("/Windows.old", StringComparison.OrdinalIgnoreCase))
+            r.Error("clean-windows-old", $"{label}: Windows.old must not be a cleaning target (use Disk Cleanup handoff): {tpl}");
+
         // M-8: Win32 strips a trailing dot/space ("C:\\Windows." opens C:\\Windows) and
         // expands 8.3 short names ("WINDOW~1" = Windows), so both forms are forbidden.
         foreach (var seg in tpl.Split(['\\', '/']))
         {
+            if (systemRootTarget) break; // exact allowlisted root target (may legitimately contain '~')
             if (seg.Length > 0 && (seg.Contains('~') || SegmentEndsBad.IsMatch(seg)))
             {
                 r.Error("clean-path",
@@ -581,7 +657,7 @@ public static class CatalogValidator
             return;
         }
 
-        if (parts.Length >= 2 && !CleaningArea.IsMatch(last))
+        if (parts.Length >= 2 && !CleaningArea.IsMatch(last) && !systemRootTarget)
             r.Error("clean-area",
                 $"{label}: path template must end in a cleaning area (cache/temp/logs/...): {tpl}");
     }

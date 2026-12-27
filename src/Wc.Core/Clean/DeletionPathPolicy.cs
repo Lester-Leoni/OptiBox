@@ -41,6 +41,8 @@ public static class DeletionPathPolicy
         // All checks below are prefix comparisons, so the path must already be in its
         // final form: "C:\Users\x\Temp\..\..\..\Windows\System32" would otherwise slip
         // past the Windows-subtree check.
+        // W7: exact allowlisted root targets ($WinREAgent, $Windows.~WS, ...) may contain '~'.
+        var systemRootTarget = IsSystemRootTarget(p);
         var segments = p.Split('\\');
         for (var i = 0; i < segments.Length; i++)
         {
@@ -54,7 +56,7 @@ public static class DeletionPathPolicy
             // M-8: Win32 strips trailing dots/spaces, so "C:\Windows." opens C:\Windows,
             // and a '~' segment is an 8.3 short name ("WINDOW~1" = Windows). Directories
             // forbid '~' outright; leaf temp files allow '~' (e.g. ~DF*.tmp) unless 8.3.
-            if (segment.Length > 0 && (segment.EndsWith('.') || segment.EndsWith(' ')
+            if (!systemRootTarget && segment.Length > 0 && (segment.EndsWith('.') || segment.EndsWith(' ')
                 || (isLeafFile ? IsShort83Name(segment) : segment.Contains('~'))))
             {
                 rejectReason = $"path segment ends with dot/space or uses an 8.3 short name: '{segment}'";
@@ -78,6 +80,14 @@ public static class DeletionPathPolicy
         if (string.Equals(pNoSep, root, StringComparison.OrdinalIgnoreCase))
         {
             rejectReason = "volume root";
+            return false;
+        }
+
+        // W7: Windows.old is NEVER deleted by OptiBox - only measured and handed off to cleanmgr.
+        // Checked on every segment: neither the folder itself nor anything below it.
+        if (pNoSep.Split('\\').Any(s => string.Equals(s, "Windows.old", StringComparison.OrdinalIgnoreCase)))
+        {
+            rejectReason = "Windows.old is handled by Windows Disk Cleanup only";
             return false;
         }
 
@@ -173,4 +183,23 @@ public static class DeletionPathPolicy
         yield return Path.Combine(windir, "ServiceProfiles", "NetworkService", "AppData", "Local",
             "Microsoft", "Windows", "DeliveryOptimization", "Cache");
     }
+
+    /// <summary>W7: closed list of root-level system targets that the catalog may name. Matched
+    /// by exact path or by a subpath below it; nothing else under the drive root is widened.</summary>
+    public static IEnumerable<string> SystemRootTargets(string? systemDrive = null)
+    {
+        var drive = string.IsNullOrWhiteSpace(systemDrive)
+            ? (Path.GetPathRoot(Environment.SystemDirectory) ?? @"C:\").TrimEnd('\\')
+            : systemDrive.TrimEnd('\\');
+        yield return drive + @"\$WinREAgent";
+        yield return drive + @"\$SysReset";
+        yield return drive + @"\$Windows.~WS";
+        yield return drive + @"\$GetCurrent";
+        yield return drive + @"\ESD";
+        yield return drive + @"\PerfLogs";
+    }
+
+    private static bool IsSystemRootTarget(string fullPath) =>
+        SystemRootTargets().Any(t => fullPath.Equals(t, StringComparison.OrdinalIgnoreCase)
+            || fullPath.StartsWith(t + @"\", StringComparison.OrdinalIgnoreCase));
 }

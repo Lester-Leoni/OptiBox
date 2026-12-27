@@ -21,7 +21,8 @@ internal static class EnStrings
         EnUpdateFlow.Pairs,
         EnStartup.Pairs,
         EnTools.Pairs,
-        EnCustomize.Pairs);
+        EnCustomize.Pairs,
+        EnPlanV2.Pairs);
 
     internal static int Count => Map.Count;
 

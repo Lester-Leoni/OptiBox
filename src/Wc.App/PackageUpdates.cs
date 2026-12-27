@@ -16,14 +16,33 @@ internal static class PackageUpdates
 {
     private sealed record Candidate(PackageOffer Offer, CatalogPackage Package, PackageVersionId Version);
 
+    // AUD-10: one long-lived manager avoids creating a new WinRT/COM object graph per scan.
+    private static readonly Lazy<PackageManager> SharedManager = new(static () => new PackageManager());
+    private static PackageManager Manager => SharedManager.Value;
+
+    // CsWinRT projections do not implement IDisposable: their underlying WinRT references are
+    // owned by the projection/GC. Calling Marshal.ReleaseComObject on them can invalidate
+    // interfaces still cached by the projection (or break later use of returned CatalogPackage
+    // objects), so we never manually release WinRT projections. SharedManager + single-flight
+    // operation gate keep object graph creation bounded in a long UI session.
+    private static readonly SemaphoreSlim OperationGate = new(1, 1);
+
+    private static T RunExclusive<T>(Func<T> action)
+    {
+        OperationGate.Wait();
+        try { return action(); }
+        finally { OperationGate.Release(); }
+    }
+
     private static CatalogPackage[] Installed(PackageManager manager)
     {
         var options = new CreateCompositePackageCatalogOptions { CompositeSearchBehavior = CompositeSearchBehavior.LocalCatalogs };
         options.Catalogs.Add(manager.GetPredefinedPackageCatalog(PredefinedPackageCatalog.OpenWindowsCatalog));
-        var connection = manager.CreateCompositePackageCatalog(options).Connect();
-        if (connection.Status != ConnectResultStatus.Ok)
-            throw new InvalidOperationException(Loc.Tr($"Каталог WinGet недоступен ({connection.Status})."));
-        var found = connection.PackageCatalog.FindPackages(new FindPackagesOptions());
+        var connect = manager.CreateCompositePackageCatalog(options).Connect();
+        var catalog = connect.PackageCatalog;
+        if (connect.Status != ConnectResultStatus.Ok)
+            throw new InvalidOperationException(Loc.Tr($"Каталог WinGet недоступен ({connect.Status})."));
+        var found = catalog.FindPackages(new FindPackagesOptions());
         if (found.Status != FindPackagesResultStatus.Ok)
             throw new InvalidOperationException(Loc.Tr($"WinGet не завершил поиск ({found.Status})."));
         if (found.WasLimitExceeded)
@@ -56,9 +75,9 @@ internal static class PackageUpdates
         return new Candidate(offer, package, keys[0]);
     }
 
-    internal static PackageScan Search()
+    internal static PackageScan Search() => RunExclusive(() =>
     {
-        var manager = new PackageManager();
+        var manager = Manager;
         var offers = new List<PackageOffer>();
         int unknown = 0, ambiguous = 0;
         foreach (var group in Installed(manager).GroupBy(x => x.Id, StringComparer.OrdinalIgnoreCase))
@@ -74,7 +93,7 @@ internal static class PackageUpdates
         }
         return new PackageScan(offers.OrderBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase).ToArray(),
             unknown, ambiguous);
-    }
+    });
 
     internal static T? Unique<T>(IEnumerable<T> rows, Func<T, string> id, string expected) where T : class
     {
@@ -100,7 +119,7 @@ internal static class PackageUpdates
     }
 
     internal static string[] ReadAgreements(PackageOffer offer) =>
-        Resolve(new PackageManager(), offer) is { } candidate ? Terms(candidate) : [];
+        RunExclusive(() => Resolve(Manager, offer) is { } candidate ? Terms(candidate) : []);
 
     internal static bool SameAgreements(string[] approved, string[] current) =>
         approved.Length > 0 && approved.All(s => !string.IsNullOrWhiteSpace(s))
@@ -127,7 +146,7 @@ internal static class PackageUpdates
         string[]? acceptedTerms = null, Action<PackageProgress>? onProgress = null)
     {
         if (cancelled()) return Cancelled();
-        var manager = new PackageManager();
+        var manager = Manager;
         var candidate = Resolve(manager, offer);
         if (candidate is null || (acceptedTerms is not null && !SameAgreements(acceptedTerms, Terms(candidate))))
             return new(false, false, Loc.Tr("Пропущено: пакет, версия или условия изменились. Проверьте заново."));
@@ -141,16 +160,22 @@ internal static class PackageUpdates
         };
         if (cancelled()) return Cancelled();
         onProgress?.Invoke(new PackageProgress(Loc.Tr("подготовка"), 0, ""));
-        var asyncOp = manager.UpgradePackageAsync(candidate.Package, options);
-        if (onProgress is not null)
+        await OperationGate.WaitAsync().ConfigureAwait(false);
+        InstallResult result;
+        try
         {
-            asyncOp.Progress = (_, p) =>
+            var asyncOp = manager.UpgradePackageAsync(candidate.Package, options);
+            if (onProgress is not null)
             {
-                var (stage, pct, detail) = FormatProgress(p);
-                onProgress(new PackageProgress(stage, pct, detail));
-            };
+                asyncOp.Progress = (_, p) =>
+                {
+                    var (stage, pct, detail) = FormatProgress(p);
+                    onProgress(new PackageProgress(stage, pct, detail));
+                };
+            }
+            result = await asyncOp;
         }
-        var result = await asyncOp;
+        finally { OperationGate.Release(); }
         bool reboot = result.RebootRequired;
         if (result.Status != InstallResultStatus.Ok)
         {
@@ -163,7 +188,7 @@ internal static class PackageUpdates
         // An installer exit code alone does not prove what the installed catalog now reports.
         try
         {
-            var after = Unique(Installed(new PackageManager()), p => p.Id, offer.Id)?.InstalledVersion;
+            var after = Unique(Installed(Manager), p => p.Id, offer.Id)?.InstalledVersion;
             if (after is not null && after.Version == offer.Version && Known(after.Id))
                 return new(true, reboot, Loc.Tr("Установлено"));
         }
@@ -194,38 +219,219 @@ internal static class PackageUpdates
 
     internal static PackageResult Cancelled() => new(false, false, Loc.Tr("Операция отменена."), Cancelled: true);
 
-    internal static async Task<PackageResult?> TryUninstallAsync(string title, string version)
+    internal sealed record RollbackCandidate(PackageOffer Offer, string TargetVersion);
+
+    /// <summary>W11: installed packages that have exactly ONE known older version in the catalog.
+    /// Ambiguous (several older versions) or unknown versions are skipped - never guessed.</summary>
+    internal static IReadOnlyList<RollbackCandidate> RollbackCandidates() => RunExclusive(() =>
     {
-        if (string.IsNullOrWhiteSpace(title)) return null;
+        var manager = Manager;
+        var list = new List<RollbackCandidate>();
+        foreach (var group in Installed(manager).GroupBy(x => x.Id, StringComparer.OrdinalIgnoreCase))
+        {
+            if (group.Count() != 1) continue;
+            var package = group.Single();
+            if (package.InstalledVersion is not { } local || !Known(local.Version)) continue;
+            PackageVersionId[] older;
+            try
+            {
+                // CompareResult exposes Greater; "not greater and not the installed version" is
+                // the older version. Unknown/unparsable comparisons are skipped.
+                older = package.AvailableVersions
+                    .Where(k => Known(k.Version) && k.Version != local.Version)
+                    .Where(k =>
+                    {
+                        try
+                        {
+                            var info = package.GetPackageVersionInfo(k);
+                            return info is not null && info.CompareToVersion(local.Version) != CompareResult.Greater;
+                        }
+                        catch { return false; }
+                    })
+                    .Take(2).ToArray();
+            }
+            catch { continue; }
+            if (older.Length != 1) continue;
+            var target = older[0];
+            var offer = new PackageOffer(package.Name, package.Id, local.Id, local.Version, target.Version, target.PackageCatalogId, target.Channel);
+            list.Add(new RollbackCandidate(offer, target.Version));
+        }
+        return list.OrderBy(c => c.Offer.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
+    });
+
+    /// <summary>W11: rolls an installed package back to the single known older version.
+    /// Re-resolves the installed package and the target version before installing; refuses
+    /// when the state changed since the candidate list was shown.</summary>
+    internal static async Task<PackageResult> RollbackAsync(RollbackCandidate candidate, Func<bool> cancelled,
+        Action<PackageProgress>? onProgress = null)
+    {
+        if (cancelled()) return Cancelled();
+        var manager = Manager;
+        var offer = candidate.Offer;
+        var package = Unique(Installed(manager), p => p.Id, offer.Id);
+        var local = package?.InstalledVersion;
+        if (package is null || local is null || local.Version != offer.InstalledVersion || !Known(local.Version))
+            return new(false, false, Loc.Tr("Пропущено: установленная версия изменилась. Обновите список."));
+        PackageVersionId[] matches;
         try
         {
-            var manager = new PackageManager();
-            var candidates = Installed(manager)
-                .Where(p => string.Equals(p.Name?.Trim(), title.Trim(), StringComparison.CurrentCultureIgnoreCase))
-                .ToArray();
-            if (candidates.Length > 1 && !string.IsNullOrWhiteSpace(version))
+            matches = package.AvailableVersions
+                .Where(k => Known(k.Version) && k.Version == candidate.TargetVersion)
+                .Where(k =>
+                {
+                    try
+                    {
+                        var info = package.GetPackageVersionInfo(k);
+                        return info is not null && info.CompareToVersion(local.Version) != CompareResult.Greater;
+                    }
+                    catch { return false; }
+                })
+                .Take(2).ToArray();
+        }
+        catch { matches = []; }
+        if (matches.Length != 1)
+            return new(false, false, Loc.Tr("Предыдущая версия больше не доступна в каталоге WinGet."));
+        var options = new InstallOptions
+        {
+            PackageVersionId = matches[0],
+            PackageInstallMode = PackageInstallMode.Silent,
+            AcceptPackageAgreements = false,
+            SkipDependencies = false,
+            AllowUpgradeToUnknownVersion = false,
+        };
+        if (cancelled()) return Cancelled();
+        onProgress?.Invoke(new PackageProgress(Loc.Tr("подготовка"), 0, ""));
+        await OperationGate.WaitAsync().ConfigureAwait(false);
+        InstallResult result;
+        try
+        {
+            var asyncOp = manager.InstallPackageAsync(package, options);
+            if (onProgress is not null)
             {
-                candidates = candidates
-                    .Where(p => string.Equals(p.InstalledVersion?.Version?.Trim(), version.Trim(), StringComparison.OrdinalIgnoreCase))
-                    .ToArray();
+                asyncOp.Progress = (_, p) =>
+                {
+                    var (stage, pct, detail) = FormatProgress(p);
+                    onProgress(new PackageProgress(stage, pct, detail));
+                };
             }
-            if (candidates.Length != 1) return null;
-            var target = candidates[0];
-            var options = new UninstallOptions
-            {
-                PackageUninstallMode = PackageUninstallMode.Interactive,
-            };
-            var result = await manager.UninstallPackageAsync(target, options);
-            bool reboot = result.RebootRequired;
-            if (result.Status == UninstallResultStatus.Ok)
-                return new(true, reboot, Loc.Tr("Удалено через WinGet."));
+            result = await asyncOp;
+        }
+        finally { OperationGate.Release(); }
+        var reboot = result.RebootRequired;
+        if (result.Status != InstallResultStatus.Ok)
+        {
             if (result.ExtendedErrorCode?.HResult is unchecked((int)0x800704C7) or unchecked((int)0x80004004))
                 return Cancelled() with { RestartRequired = reboot };
-            return new(false, reboot, Loc.Tr($"WinGet: {result.Status}, код 0x{result.ExtendedErrorCode?.HResult ?? 0:X8}."));
+            return new(false, reboot, FormatWinGetError(result.Status, result.ExtendedErrorCode?.HResult ?? 0),
+                NeedsAgreements: result.Status == InstallResultStatus.PackageAgreementsNotAccepted);
         }
-        catch (Exception e) when (e is not (OutOfMemoryException or AccessViolationException or StackOverflowException))
+        try
         {
-            return null;
+            var after = Unique(Installed(Manager), p => p.Id, offer.Id)?.InstalledVersion;
+            if (after is not null && after.Version == candidate.TargetVersion)
+                return new(true, reboot, Loc.Tr($"Откат выполнен: {offer.InstalledVersion} → {candidate.TargetVersion}."));
+        }
+        catch { /* read-back is best-effort */ }
+        return new(false, reboot, Loc.Tr("WinGet сообщил об успехе, но откат ещё не подтверждён."));
+    }
+
+    /// <summary>W11: install a package from OUR install catalog by its exact WinGet ID.
+    /// Dependencies are allowed (SkipDependencies=false) for a fresh install; agreements are
+    /// never auto-accepted. Returns a result only after WinGet reports success.</summary>
+    internal static async Task<PackageResult> InstallByIdAsync(string wingetId, Func<bool> cancelled,
+        Action<PackageProgress>? onProgress = null)
+    {
+        if (!Known(wingetId)) return new(false, false, Loc.Tr("Некорректный идентификатор WinGet."));
+        if (cancelled()) return Cancelled();
+        var manager = Manager;
+        PackageCatalogReference? reference = null;
+        ConnectResult? connect = null;
+        try
+        {
+            // The community WinGet catalog is exposed by name; "winget" is the only catalog
+            // name we accept, and the match is re-checked against the exact ID below.
+            reference = manager.GetPackageCatalogByName("winget");
+            connect = reference.Connect();
+            if (connect.Status != ConnectResultStatus.Ok)
+                return new(false, false, Loc.Tr($"Каталог WinGet недоступен ({connect.Status})."));
+            var connected = connect.PackageCatalog;
+            var filter = new PackageMatchFilter
+            {
+                Field = PackageMatchField.Id,
+                Option = PackageFieldMatchOption.Equals,
+                Value = wingetId,
+            };
+            var findOptions = new FindPackagesOptions();
+            findOptions.Filters.Add(filter);
+            var found = connected.FindPackages(findOptions);
+            if (found.Status != FindPackagesResultStatus.Ok)
+                return new(false, false, Loc.Tr($"WinGet не завершил поиск ({found.Status})."));
+            if (found.WasLimitExceeded)
+                return new(false, false, Loc.Tr("WinGet вернул неполный список. Повторите попытку."));
+            var matches = found.Matches;
+            if (matches is null || matches.Count == 0)
+                return new(false, false, Loc.Tr("Пакет не найден в каталоге WinGet."));
+            CatalogPackage? package = null;
+            foreach (var m in matches)
+            {
+                var p = m.CatalogPackage;
+                if (p is not null && string.Equals(p.Id, wingetId, StringComparison.OrdinalIgnoreCase)) { package = p; break; }
+            }
+            if (package is null) return new(false, false, Loc.Tr("Точное совпадение ID в каталоге WinGet не найдено."));
+            if (package.InstalledVersion is not null) return new(true, false, Loc.Tr("Пакет уже установлен."));
+            var defaultInfo = package.DefaultInstallVersion;
+            if (defaultInfo is null) return new(false, false, Loc.Tr("У пакета нет доступной версии для установки."));
+            var versionId = package.AvailableVersions.FirstOrDefault(k => k.Version == defaultInfo.Version
+                && k.Channel == defaultInfo.Channel && k.PackageCatalogId == defaultInfo.PackageCatalog.Info.Id);
+            if (versionId is null) return new(false, false, Loc.Tr("Версия пакета не найдена в каталоге WinGet."));
+            var options = new InstallOptions
+            {
+                PackageVersionId = versionId,
+                PackageInstallMode = PackageInstallMode.Silent,
+                AcceptPackageAgreements = false,
+                SkipDependencies = false,
+            };
+            if (cancelled()) return Cancelled();
+            onProgress?.Invoke(new PackageProgress(Loc.Tr("подготовка"), 0, ""));
+            await OperationGate.WaitAsync().ConfigureAwait(false);
+            InstallResult result;
+            try
+            {
+                var asyncOp = manager.InstallPackageAsync(package, options);
+                if (onProgress is not null)
+                {
+                    asyncOp.Progress = (_, p) =>
+                    {
+                        var (stage, pct, detail) = FormatProgress(p);
+                        onProgress(new PackageProgress(stage, pct, detail));
+                    };
+                }
+                result = await asyncOp;
+            }
+            finally { OperationGate.Release(); }
+            var reboot = result.RebootRequired;
+            if (result.Status != InstallResultStatus.Ok)
+            {
+                if (result.ExtendedErrorCode?.HResult is unchecked((int)0x800704C7) or unchecked((int)0x80004004))
+                    return Cancelled() with { RestartRequired = reboot };
+                return new(false, reboot, FormatWinGetError(result.Status, result.ExtendedErrorCode?.HResult ?? 0),
+                    NeedsAgreements: result.Status == InstallResultStatus.PackageAgreementsNotAccepted);
+            }
+            try
+            {
+                var after = Unique(Installed(Manager), p => p.Id, wingetId)?.InstalledVersion;
+                if (after is not null) return new(true, reboot, Loc.Tr("Установлено"));
+            }
+            catch { /* read-back is best-effort */ }
+            return new(false, reboot, Loc.Tr("WinGet сообщил об успехе, но установка ещё не подтверждена."));
+        }
+        catch (Exception ex)
+        {
+            return new(false, false, Loc.Tr($"Ошибка WinGet: {ex.Message}"));
+        }
+        finally
+        {
+            // WinRT projection lifetime is managed by GC/CsWinRT (see note above).
         }
     }
 }

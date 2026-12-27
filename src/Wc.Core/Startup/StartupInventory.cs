@@ -274,15 +274,18 @@ public static class StartupInventory
             IntPtr prev = IntPtr.Zero;
             for (var attempts = 0; attempts < 8; attempts++)
             {
-                catInfo = CryptCATAdminEnumCatalogFromHash(admin, hash, (uint)hash.Length, 0, ref prev);
-                if (catInfo == IntPtr.Zero) break;
+                var next = CryptCATAdminEnumCatalogFromHash(admin, hash, (uint)hash.Length, 0, ref prev);
+                if (next == IntPtr.Zero) break;
+                // Enumeration has advanced past the previous context; release it before moving on.
+                if (catInfo != IntPtr.Zero) CryptCATAdminReleaseCatalogContext(admin, catInfo, 0);
+                catInfo = next;
                 prev = catInfo;
                 var info = new CATALOG_INFO { cbStruct = (uint)Marshal.SizeOf<CATALOG_INFO>() };
                 if (CryptCATCatalogInfoFromContext(catInfo, ref info, 0)
                     && !string.IsNullOrEmpty(info.wszCatalogFile)
                     && VerifyAuthenticodeOffline(info.wszCatalogFile))
                 {
-                    return true;
+                    return true; // finally releases the current (last) catalog context
                 }
             }
             return false;

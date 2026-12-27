@@ -18,8 +18,13 @@ public static class Loc
 {
     public static UiLanguage Language { get; private set; } = UiLanguage.Russian;
 
-    /// <summary>Texts that were asked for in English but have no translation yet.</summary>
-    public static List<string> Missing { get; } = [];
+    private static readonly List<string> MissingEntries = [];
+
+    /// <summary>Thread-safe snapshot of texts asked for in English without a translation.</summary>
+    public static List<string> Missing
+    {
+        get { lock (MissingEntries) return MissingEntries.ToList(); }
+    }
 
     public static void SetLanguage(UiLanguage language) => Language = language;
 
@@ -37,20 +42,26 @@ public static class Loc
 
     /// <summary>Russian template → English text; Russian itself returns the template. Pure: no
     /// state is read and nothing is recorded, so a fragment can be rendered in a fixed language.</summary>
-    public static string TranslateFor(UiLanguage language, string template) =>
-        language == UiLanguage.English && EnStrings.Map.TryGetValue(template ?? string.Empty, out var english)
-            ? english
-            : template ?? string.Empty;
+    public static string TranslateFor(UiLanguage language, string template)
+    {
+        if (language != UiLanguage.English) return template ?? string.Empty;
+        // W16: look the template up in the registered English pack, then in the built-in table
+        if (LanguagePacks.TryGet("en", out var pack) && pack.Map.TryGetValue(template ?? string.Empty, out var fromPack))
+            return fromPack;
+        return EnStrings.Map.TryGetValue(template ?? string.Empty, out var english) ? english : template ?? string.Empty;
+    }
 
     /// <summary>Russian template → text in the current language; unknown English templates are
     /// recorded in <see cref="Missing"/> so a forgotten line is visible in diagnostics.</summary>
     internal static string Translate(string template)
     {
         if (Language != UiLanguage.English) return template ?? string.Empty;
+        if (LanguagePacks.TryGet("en", out var pack) && pack.Map.TryGetValue(template ?? string.Empty, out var fromPack))
+            return fromPack;
         if (EnStrings.Map.TryGetValue(template ?? string.Empty, out var english)) return english;
-        lock (Missing)
+        lock (MissingEntries)
         {
-            if (!Missing.Contains(template!)) Missing.Add(template!);
+            if (!MissingEntries.Contains(template!)) MissingEntries.Add(template!);
         }
         return template ?? string.Empty;
     }

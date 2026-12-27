@@ -67,7 +67,7 @@ MangoDisk `build.rs`, проверено).
 4. `task.state` / `service.startup` — только значения enum.
 5. Дубликаты `id` (внутри файла и между файлами) — ошибка. `verification.verifiedAt` старше 12 месяцев → WARN на сборке (не блокирует).
 6. Шаблоны `${VAR}` в путях (для cleaning.json) — только из allowlist: HOME, LOCALAPPDATA, APPDATA, WINDIR, PROGRAMDATA, PROGRAMFILES, PROGRAMFILES_X86, SYSTEMDRIVE, TMPDIR.
-7. Записи `risk: high` не включаются ни в один пресет по умолчанию (политика риска). Необязательные поля: `group`, `skipIfRunning`, `protectedPackages` (на уровне `apps.json`).
+7. Записи `risk: high` не включаются ни в один пресет по умолчанию (политика риска). Необязательные поля: `group`, `skipIfRunning`, `skipIfPendingReboot` (bool, только для `paths` — пропуск при маркере перезагрузки Windows), `protectedPackages` (на уровне `apps.json`).
 8. `id`, `risk`, `defaultSelected`, `title` проверяются у **всех** записей, включая правила
    очистки (alpha16: раньше ветка `paths` возвращала управление до этих проверок — находка аудита).
 9. Проверить каталог руками: `OptiBox.exe --validate-catalogs <папка catalog>`;

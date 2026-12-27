@@ -28,6 +28,25 @@ $productId = 'OptiBox'
 $noticeName = 'WinGet-NOTICES.txt'
 $shortcutName = 'OptiBox.lnk'
 
+function Test-DotNet10DesktopRuntime {
+    $candidates = @(
+        (Join-Path $env:ProgramFiles 'dotnet\shared\Microsoft.WindowsDesktop.App'),
+        (Join-Path $env:ProgramFiles 'dotnet\x64\shared\Microsoft.WindowsDesktop.App')
+    )
+    if ($env:DOTNET_ROOT_X64) { $candidates += (Join-Path $env:DOTNET_ROOT_X64 'shared\Microsoft.WindowsDesktop.App') }
+    foreach ($root in $candidates) {
+        if (-not $root -or -not (Test-Path -LiteralPath $root -PathType Container)) { continue }
+        foreach ($dir in @(Get-ChildItem -LiteralPath $root -Directory -ErrorAction SilentlyContinue)) {
+            if ($dir.Name -match '^10\.\d+\.\d+' -and
+                (Test-Path -LiteralPath (Join-Path $dir.FullName 'System.Windows.Forms.dll') -PathType Leaf) -and
+                (Test-Path -LiteralPath (Join-Path $dir.FullName 'WindowsBase.dll') -PathType Leaf)) {
+                return $true
+            }
+        }
+    }
+    return $false
+}
+
 function Test-IsAdmin {
     $id = [Security.Principal.WindowsIdentity]::GetCurrent()
     $principal = New-Object Security.Principal.WindowsPrincipal($id)
@@ -280,6 +299,21 @@ if ($receipt) {
 }
 
 if ($Uninstall) {
+    # Remove our scheduled task BEFORE deleting the executable; never report a clean
+    # uninstall while a task still points at OptiBox. If absent, no change is needed.
+    $existingTasks = @()
+    try { $existingTasks = @(Get-ScheduledTask -TaskName 'OptiBox Maintenance' -TaskPath '\OptiBox\' -ErrorAction SilentlyContinue) } catch { $existingTasks = @() }
+    if ($existingTasks.Count -gt 0) {
+        Unregister-ScheduledTask -TaskName 'OptiBox Maintenance' -TaskPath '\OptiBox\' -Confirm:$false -ErrorAction Stop
+        $remainingTasks = @(Get-ScheduledTask -TaskName 'OptiBox Maintenance' -TaskPath '\OptiBox\' -ErrorAction SilentlyContinue)
+        if ($remainingTasks.Count -gt 0) { throw 'Scheduled maintenance task removal was not confirmed.' }
+        try {
+            $schedSvc = New-Object -ComObject 'Schedule.Service'
+            $schedSvc.Connect()
+            $schedRoot = $schedSvc.GetFolder('\')
+            try { $schedRoot.DeleteFolder('OptiBox', 0) } catch { } # non-empty folder stays for its other tasks
+        } catch { }
+    }
     # Deliberately non-recursive. No ACL changes, process kills, certificate store
     # operations or profile purges. Never remove an unrecorded shortcut.
     if ($startHash) { Remove-OwnedFile $startPath $startHash }
@@ -375,6 +409,11 @@ if (-not $SkipAcl) {
 if ($VerifyOnly) {
     Write-Host "[OK] Package trust verified: $SourceExe ($displayVersion)" -ForegroundColor Green
     return
+}
+
+# Framework-dependent packages fail fast BEFORE staging when .NET 10 Desktop Runtime (x64) is absent.
+if ($scope -eq 'machine' -and -not $VerifyOnly -and -not (Test-DotNet10DesktopRuntime)) {
+    throw 'This package requires .NET 10 Desktop Runtime (x64). Install it first or use a self-contained (-Portable) build.'
 }
 
 # Stage in a new sibling and verify every copied byte before modifying the

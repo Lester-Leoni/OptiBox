@@ -367,7 +367,7 @@ public sealed partial class MainForm
             return text + Environment.NewLine + (row.Route switch
             {
                 AppRoute.StoreRemoval => Loc.Tr("Приложение Microsoft Store. Можно отметить для удаления из вашей учётной записи. Отката нет."),
-                AppRoute.WindowsSettings => Loc.Tr("Обычное приложение (Win32/MSI). Можно отметить: MSI удаляется через Windows Installer, Win32 — через WinGet или параметры Windows."),
+                AppRoute.WindowsSettings => Loc.Tr("Обычное приложение (Win32/MSI). Можно отметить: MSI удаляется через Windows Installer, Win32 — через параметры Windows."),
                 _ when AppInventorySensitive(row) => Loc.Tr("Системный компонент или синхронизация. Удаление возможно только отдельно с правами администратора и предупреждением о безопасности."),
                 _ => Loc.Tr("Системный или защищённый пакет. Для удаления используйте отдельную кнопку «Удалить системное…» с предупреждением.")
             });
@@ -582,7 +582,7 @@ public sealed partial class MainForm
                 lines.Add(Loc.Tr("Приложения Microsoft Store (понадобится UAC, отката нет):") + "\n" +
                     string.Join("\n", storeApps.Select(a => "• " + a.Title + " · " + Fallback(a.Publisher) + "\n  " + a.Id)));
             if (desktopApps.Length > 0)
-                lines.Add(Loc.Tr("Обычные программы (MSI — Windows Installer, Win32 — WinGet или параметры Windows):") + "\n" +
+                lines.Add(Loc.Tr("Обычные программы (MSI — Windows Installer, Win32 — параметры Windows):") + "\n" +
                     string.Join("\n", desktopApps.Select(a => "• " + a.Title + " · " + Fallback(a.Publisher) + " (" + Kind(a) + ")\n  " + a.Id)));
             string preview = Loc.Tr("Удалить отмеченные приложения? Сохраните работу и данные приложений. Удаление может быть необратимым.") +
                 "\n\n" + string.Join("\n\n", lines);
@@ -613,13 +613,18 @@ public sealed partial class MainForm
             try
             {
                 var response = _remove(payload);
-                if (!response.HasResultReceipt)
+                if (response.ResultJson is null)
                 {
                     summary = response.Cancelled ? Loc.Tr("Запрос отменён. Повторите проверку списка.") : summary;
                     if (!response.Cancelled && !string.IsNullOrWhiteSpace(response.Error)) notes.Add(response.Error);
                     return;
                 }
-                var results = JsonSerializer.Deserialize<BrokerJobs.RemoveBloatwareResultDto>(response.ResultJson!);
+                var results = BrokerResponse.Parse<BrokerJobs.RemoveBloatwareResultDto>(response.ResultJson);
+                if (results is null)
+                {
+                    notes.Add(Loc.Tr("[ОШИБКА] ответ агента не разобран."));
+                    return;
+                }
                 after = _read(CancellationToken.None);
                 int verified = 0;
                 for (int i = 0; i < selected.Length; i++)
@@ -632,6 +637,7 @@ public sealed partial class MainForm
                     if (!receipt && results?.Steps is { } steps && i < steps.Length) line += " " + steps[i].Reason;
                     notes.Add(line);
                 }
+                if (!response.Ok && !string.IsNullOrWhiteSpace(response.Error)) notes.Add(response.Error);
                 summary = (response.Cancelled ? Loc.Tr("Запрос отменён. ") : "") + Loc.Tr($"Удаление подтверждено: {verified} из {selected.Length}. Подробности внизу.");
             }
             catch (Exception e) when (e is not (StackOverflowException or OutOfMemoryException or AccessViolationException))
@@ -659,6 +665,9 @@ public sealed partial class MainForm
                     });
             }
         }
+
+        internal static bool DesktopNeedsWindowsSettings(AppRecord app) =>
+            app.Desktop && !(app.Type == AppType.Msi && Guid.TryParseExact(app.Id, "B", out _));
 
         private async Task RemoveDesktopAsync(AppRecord[] desktopApps, bool appendNotes = false)
         {
@@ -702,26 +711,11 @@ public sealed partial class MainForm
                     }
                     else
                     {
-                        var wg = await Task.Run(() => PackageUpdates.TryUninstallAsync(item.Title, item.Version));
-                        if (wg is { Installed: true })
-                        {
-                            done++;
-                            notes.Add(item.Title + ": " + wg.Detail);
-                        }
-                        else if (wg is { Cancelled: true })
-                        {
-                            notes.Add(item.Title + ": " + wg.Detail);
-                        }
-                        else if (wg is not null)
-                        {
-                            needSettings = true;
-                            notes.Add(item.Title + ": " + wg.Detail + " " + Loc.Tr("Откройте параметры Windows для завершения."));
-                        }
-                        else
-                        {
-                            needSettings = true;
-                            notes.Add(item.Title + ": " + Loc.Tr("пакет не найден в WinGet — открыты параметры Windows."));
-                        }
+                        // Display name + version is not an identity. Never uninstall a Win32
+                        // program through WinGet by matching its title: hand the user off to
+                        // Windows Settings, where the exact ARP entry is chosen explicitly.
+                        needSettings = true;
+                        notes.Add(item.Title + ": " + Loc.Tr("Win32-программа: удаление выполняется через параметры Windows."));
                     }
                 }
                 if (needSettings)

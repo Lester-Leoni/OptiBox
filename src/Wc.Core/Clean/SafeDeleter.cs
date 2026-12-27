@@ -30,8 +30,23 @@ public sealed class SafeDeleter
     private readonly RecycleBatchEx _recycle;
 
     public bool IncludeFullPathsInAudit { get; set; }
-    internal Func<byte[]?> AuditKeyProvider { get; set; } =
-        () => JournalMac.Machine().DeriveSubkey("optibox/audit-path/v1"u8, 32);
+    private readonly object _auditKeyGate = new();
+    private Func<byte[]?>? _auditKeyProvider;
+    private bool _auditKeyResolved;
+    private byte[]? _auditKeyValue;
+    internal Func<byte[]?> AuditKeyProvider
+    {
+        get => _auditKeyProvider ??= DefaultAuditKey;
+        set
+        {
+            lock (_auditKeyGate)
+            {
+                _auditKeyProvider = value;
+                _auditKeyResolved = false;
+                _auditKeyValue = null;
+            }
+        }
+    }
     internal Action<string>? AuditLineWriter { get; set; }
     public int AuditWriteFailures => _auditWriteFailures;
     public void ResetAuditFailures() => _auditWriteFailures = 0;
@@ -152,18 +167,11 @@ public sealed class SafeDeleter
     {
         try
         {
-            return DeleteProbe.Probe(item.Path) switch
-            {
-                ProbeResult.NotFound => DeleteOutcome.NotFound,
-                ProbeResult.Locked => DeleteOutcome.Locked,
-                ProbeResult.Denied => DeleteOutcome.Denied,
-                _ => Inspect(),
-            };
-            DeleteOutcome Inspect()
-            {
-                using var h = OpenPinned(item.Path, forDelete: false, out var err);
-                return CheckPinned(item, h, err);
-            }
+            // One probe WITH DELETE access requested: Windows sharing rules then reject a file
+            // held without ShareDelete (sharing violation -> Locked). Merely requesting DELETE
+            // on a handle never deletes it (disposition is only set in DeletePermanent).
+            using var h = OpenPinned(item.Path, forDelete: true, out var err);
+            return CheckPinned(item, h, err);
         }
         catch { return DeleteOutcome.Failed; }
     }
@@ -363,21 +371,37 @@ public sealed class SafeDeleter
 
     public string AuditFile => Path.Combine(_auditDir, "deletion-audit.jsonl");
 
+    private static byte[]? DefaultAuditKey() =>
+        JournalMac.Machine().DeriveSubkey("optibox/audit-path/v1"u8, 32);
+
+    private byte[]? ResolveAuditKey()
+    {
+        lock (_auditKeyGate)
+        {
+            if (_auditKeyResolved) return _auditKeyValue;
+            _auditKeyValue = AuditKeyProvider();
+            _auditKeyResolved = true;
+            return _auditKeyValue;
+        }
+    }
+
     internal string ComputePathHash(string path)
     {
-        var key = AuditKeyProvider();
+        // Derive once per deleter/batch: JournalMac.Machine() re-reads the key and re-asserts
+        // ACLs on key/dir/index, which is far too expensive to repeat for every audit line.
+        var key = ResolveAuditKey();
         if (key is null || key.Length == 0) return "unavailable";
         var normalized = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)).ToUpperInvariant();
         var mac = HMACSHA256.HashData(key, Encoding.UTF8.GetBytes(normalized));
         return "hmac:" + Convert.ToHexString(mac);
     }
 
-    private void WriteAuditLine(string line)
+    private void WriteAuditLine(string line, bool durable = false)
     {
         if (AuditLineWriter is { } custom)
             custom(line);
         else
-            SafeFileOps.AppendLineRotated(AuditFile, line, AuditRotateBytes, AuditKeepRotated);
+            SafeFileOps.AppendLineRotated(AuditFile, line, AuditRotateBytes, AuditKeepRotated, flushToDisk: durable);
     }
 
     private bool TryAppendAudit(string path, long bytes, DeleteMode mode, string ruleId, Guid sessionId,
@@ -396,7 +420,7 @@ public sealed class SafeDeleter
                 stage,
                 outcome);
             var line = JsonSerializer.Serialize(record);
-            WriteAuditLine(line);
+            WriteAuditLine(line, durable: stage == "intent");
             return true;
         }
         catch

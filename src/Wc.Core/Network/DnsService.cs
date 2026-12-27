@@ -125,20 +125,37 @@ public static class DnsService
         var entryId = journal?.RecordPending("dns", target, beforeJson, $"dns {preset.Id}", afterJson);
 
         var (ok, detail) = applySystemDns(adapter.Name, preset.V4, preset.V6);
+        var (liveV4, liveV6) = readConfigured(adapter.InterfaceId);
+        var v4Ok = liveV4.SequenceEqual(preset.V4, StringComparer.OrdinalIgnoreCase);
+        var v6Ok = liveV6.SequenceEqual(preset.V6, StringComparer.OrdinalIgnoreCase);
+        var changed = !liveV4.SequenceEqual(beforeV4, StringComparer.OrdinalIgnoreCase)
+            || !liveV6.SequenceEqual(beforeV6, StringComparer.OrdinalIgnoreCase);
+        afterData = afterData with { AfterV4 = liveV4, AfterV6 = liveV6 };
+
         if (!ok)
         {
+            if (changed)
+            {
+                // A partial netsh failure (e.g. primary set, secondary rejected) must stay
+                // reversible: journal the ACTUAL after-state and return a partial Change.
+                journal?.Complete(entryId ?? "", JsonSerializer.Serialize(afterData), "Applied");
+                return new Change(ChangeKind.Change, target,
+                    Loc.Tr($"DNS применён частично: {detail}"), new DnsRevertStep(beforeData, afterData), isError: true);
+            }
             journal?.Complete(entryId ?? "", null, "Refused");
             return new Change(ChangeKind.Refused, target, detail, null, isError: true);
         }
 
-        var (liveV4, liveV6) = readConfigured(adapter.InterfaceId);
-        if (!liveV4.SequenceEqual(preset.V4, StringComparer.OrdinalIgnoreCase))
+        if (!v4Ok || !v6Ok)
         {
-            journal?.Complete(entryId ?? "", null, "Failed");
-            return new Change(ChangeKind.Refused, target, Loc.Tr("проверка чтения DNS не подтвердила изменение"), null, isError: true);
+            journal?.Complete(entryId ?? "", JsonSerializer.Serialize(afterData), "Applied");
+            var missing = (v4Ok ? "" : Loc.Tr("IPv4 не подтверждён; ")) + (v6Ok ? "" : Loc.Tr("IPv6 не подтверждён; "));
+            var partialDetail = Loc.Tr($"DNS применён частично: {missing.Trim()}") +
+                (string.IsNullOrWhiteSpace(detail) ? "" : " " + detail);
+            return new Change(ChangeKind.Change, target, partialDetail,
+                new DnsRevertStep(beforeData, afterData), isError: true);
         }
 
-        afterData = afterData with { AfterV4 = liveV4, AfterV6 = liveV6 };
         journal?.Complete(entryId ?? "", JsonSerializer.Serialize(afterData), "Applied");
         return new Change(ChangeKind.Change, target, Loc.Tr($"установлен DNS: {preset.Title}"),
             new DnsRevertStep(beforeData, afterData));
@@ -253,8 +270,9 @@ public sealed class DnsRevertStep : IRevertStep
         var (ok, _) = _applySystemDns(_before.AdapterName, _before.BeforeV4, _before.BeforeV6);
         if (!ok) return RevertOutcome.Failed;
 
-        var (verifyV4, _) = _readConfigured(_before.InterfaceId);
+        var (verifyV4, verifyV6) = _readConfigured(_before.InterfaceId);
         return verifyV4.SequenceEqual(_before.BeforeV4, StringComparer.OrdinalIgnoreCase)
+            && verifyV6.SequenceEqual(_before.BeforeV6, StringComparer.OrdinalIgnoreCase)
             ? RevertOutcome.Restored
             : RevertOutcome.Failed;
     }

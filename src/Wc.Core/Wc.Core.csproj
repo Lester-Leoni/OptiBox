@@ -6,7 +6,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
     <RootNamespace>Wc.Core</RootNamespace>
-    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
   </PropertyGroup>
 
@@ -25,6 +25,10 @@
     <EmbeddedResource Include="..\..\catalog\privacy.json" LogicalName="catalog.privacy.json" />
     <EmbeddedResource Include="..\..\catalog\cleaning.json" LogicalName="catalog.cleaning.json" />
     <EmbeddedResource Include="..\..\catalog\apps.json" LogicalName="catalog.apps.json" />
+    <!-- Plan v2: own curated install list (W11) and OEM/preinstalled AppX list (W14). Both are
+         closed allowlists with their own strict loaders (InstallCatalogStore / OemCatalogStore). -->
+    <EmbeddedResource Include="..\..\catalog\apps-install.json" LogicalName="catalog.apps-install.json" />
+    <EmbeddedResource Include="..\..\catalog\apps-oem.json" LogicalName="catalog.apps-oem.json" />
     <!-- P2-1: display names overlay. Russian stays in the catalogs (source language); this
          file only translates what the user reads. Validated by build.ps1 like the catalogs. -->
     <EmbeddedResource Include="..\..\catalog\i18n\en.json" LogicalName="catalog.i18n.en.json" />

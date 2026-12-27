@@ -45,6 +45,29 @@ public sealed class AppSettings
     public bool IncludeFullPathsInAudit { get; set; }
     public Guid? PrivacyProfileSession { get; set; }
     public string[] ExcludedPackageUpdates { get; set; } = [];
+    public bool BackgroundChecksEnabled { get; set; }
+    public int BackgroundCheckIntervalHours { get; set; } = 24;
+    public int LowDiskWarningPercent { get; set; } = 10;
+    public DateTime? LastBackgroundCheckUtc { get; set; }
+
+    /// <summary>W0 (plan v2): explicit opt-in switches for riskier capabilities. Safe defaults:
+    /// the widget and CLI are on, anything that writes Windows Update / wipes / DISM features
+    /// is off until the user enables it.</summary>
+    public FeatureFlagsSettings FeatureFlags { get; set; } = new();
+
+    /// <summary>W1: OptiBox Pulse widget preferences.</summary>
+    public WidgetSettings Widget { get; set; } = new();
+
+    /// <summary>W6: scheduled maintenance preferences (opt-in).</summary>
+    public bool ScheduledMaintenanceEnabled { get; set; }
+    public int ScheduledMaintenanceHour { get; set; } = 12;
+    /// <summary>W6: run every N days (1 = daily, max 7).</summary>
+    public int ScheduledMaintenanceDays { get; set; } = 1;
+    public string ScheduledMaintenancePreset { get; set; } = "safe";
+    /// <summary>W6: last scheduled-run result the user was already notified about.</summary>
+    public DateTime? LastNotifiedMaintenanceUtc { get; set; }
+    public bool NotifyLowDisk { get; set; } = true;
+    public bool NotifyUpdates { get; set; } = true;
 
     /// <summary>First time the settings file was created: the reminder baseline before
     /// the user has ever run a maintenance action.</summary>
@@ -67,6 +90,19 @@ public sealed class AppSettings
         IncludeFullPathsInAudit = IncludeFullPathsInAudit,
         PrivacyProfileSession = PrivacyProfileSession is { } id && id != Guid.Empty ? id : null,
         ExcludedPackageUpdates = CleanIds(ExcludedPackageUpdates),
+        BackgroundChecksEnabled = BackgroundChecksEnabled,
+        BackgroundCheckIntervalHours = Math.Clamp(BackgroundCheckIntervalHours, 1, 168),
+        LowDiskWarningPercent = Math.Clamp(LowDiskWarningPercent, 1, 50),
+        LastBackgroundCheckUtc = LastBackgroundCheckUtc,
+        FeatureFlags = (FeatureFlags ?? new FeatureFlagsSettings()).Normalized(),
+        Widget = (Widget ?? new WidgetSettings()).Normalized(),
+        ScheduledMaintenanceEnabled = ScheduledMaintenanceEnabled,
+        ScheduledMaintenanceHour = Math.Clamp(ScheduledMaintenanceHour, 0, 23),
+        ScheduledMaintenanceDays = Math.Clamp(ScheduledMaintenanceDays, 1, 7),
+        ScheduledMaintenancePreset = "safe",
+        LastNotifiedMaintenanceUtc = LastNotifiedMaintenanceUtc,
+        NotifyLowDisk = NotifyLowDisk,
+        NotifyUpdates = NotifyUpdates,
         InstalledUtc = InstalledUtc,
         LastMaintenanceUtc = LastMaintenanceUtc,
     };
@@ -87,6 +123,58 @@ public sealed class AppSettings
             .Distinct(StringComparer.Ordinal)
             .Take(1000)
             .ToArray();
+}
+
+/// <summary>W0: feature flags. Riskier capabilities stay off until the user enables them
+/// explicitly from the UI; reading them is always safe.</summary>
+public sealed class FeatureFlagsSettings
+{
+    public bool EnableWidget { get; set; } = true;
+    public bool EnableCli { get; set; } = true;
+    public bool EnableWindowsUpdateWrites { get; set; }
+    public bool EnableSecureWipe { get; set; }
+    public bool EnableOptionalFeatures { get; set; }
+    /// <summary>W14: sysprep is a disposable-VM-only action; off by default.</summary>
+    public bool EnableSysprep { get; set; }
+
+    public FeatureFlagsSettings Normalized() => new()
+    {
+        EnableWidget = EnableWidget,
+        EnableCli = EnableCli,
+        EnableWindowsUpdateWrites = EnableWindowsUpdateWrites,
+        EnableSecureWipe = EnableSecureWipe,
+        EnableOptionalFeatures = EnableOptionalFeatures,
+        EnableSysprep = EnableSysprep,
+    };
+}
+
+/// <summary>W1: OptiBox Pulse widget. Position is stored as a screen-relative offset so a
+/// monitor change does not put the widget off-screen (the widget clamps it on show).</summary>
+public sealed class WidgetSettings
+{
+    public bool Enabled { get; set; }
+    /// <summary>mini | compact | expanded</summary>
+    public string Mode { get; set; } = "compact";
+    public int Opacity { get; set; } = 92;
+    public bool TopMost { get; set; } = true;
+    public int X { get; set; } = -1;
+    public int Y { get; set; } = -1;
+    /// <summary>W1: widget hotkey text from the closed list (WidgetHotkeys.Choices).</summary>
+    public string Hotkey { get; set; } = Status.WidgetHotkeys.Default;
+    /// <summary>W1: hide the widget while a full-screen app is in front.</summary>
+    public bool HideFullscreen { get; set; } = true;
+
+    public WidgetSettings Normalized() => new()
+    {
+        Enabled = Enabled,
+        Mode = Mode is "mini" or "compact" or "expanded" ? Mode : "compact",
+        Opacity = Math.Clamp(Opacity, 40, 100),
+        TopMost = TopMost,
+        X = X < -1 ? -1 : X,
+        Y = Y < -1 ? -1 : Y,
+        Hotkey = Status.WidgetHotkeys.Normalize(Hotkey),
+        HideFullscreen = HideFullscreen,
+    };
 }
 
 /// <summary>Load/save of <see cref="AppSettings"/>. Corrupt file never blocks the app:

@@ -510,22 +510,18 @@ public sealed partial class MainForm
                     statusText = Loc.Tr("Изменение автозапуска отменено.");
                     return;
                 }
-                if (!res.Ok && string.IsNullOrWhiteSpace(res.ResultJson))
+                if (res.ResultJson is null && res.AllResults.Count == 0)
                 {
                     statusText = string.IsNullOrWhiteSpace(res.Error) ? statusText : res.Error;
                     return;
                 }
                 var jobJsons = res.AllResults.Count > 0 ? res.AllResults : [res.ResultJson];
-                int okCount = jobJsons.Count(j =>
-                {
-                    if (string.IsNullOrWhiteSpace(j)) return false;
-                    try { return JsonSerializer.Deserialize<BrokerJobs.SimpleResultDto>(j)?.Ok == true; }
-                    catch (JsonException) { return false; }
-                });
+                int okCount = jobJsons.Count(j => BrokerResponse.Parse<BrokerJobs.SimpleResultDto>(j)?.Ok == true);
                 refreshed = _read(CancellationToken.None);
                 statusText = okCount == batch.Length
                     ? Loc.Tr($"Применено записей: {okCount} из {batch.Length}. Откатить можно в «Журнале».")
                     : Loc.Tr($"Применено записей: {okCount} из {batch.Length}. Подробности в «Журнале».");
+                if (!res.Ok && !string.IsNullOrWhiteSpace(res.Error)) statusText += " " + res.Error;
             }
             catch (Exception ex) when (ex is not (OutOfMemoryException or AccessViolationException))
             {

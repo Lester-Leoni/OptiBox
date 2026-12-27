@@ -30,6 +30,10 @@ public sealed class CleanRule
     /// whole rule is skipped: a live browser rewrites its cache and deleting under it
     /// only produces locked files or a corrupted cache index.</summary>
     public List<string> SkipIfRunning { get; set; } = [];
+
+    /// <summary>System servicing folders must not be cleaned while Windows has a pending or
+    /// active update/reboot marker.</summary>
+    public bool SkipIfPendingReboot { get; set; }
 }
 
 public sealed class CleanPath

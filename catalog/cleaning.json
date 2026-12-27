@@ -2627,6 +2627,153 @@
       "skipIfRunning": [
         "poetry.exe"
       ]
+    },
+    {
+      "id": "clean.system.winreagent",
+      "category": "cleaning",
+      "group": "Системное обслуживание",
+      "title": "$WinREAgent — следы обновления и восстановления",
+      "risk": "medium",
+      "defaultSelected": false,
+      "requiresAdmin": true,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "W7, собственная проверка: Папка создаётся обслуживанием Windows Update/восстановления; удаление безопасно при отсутствии незавершённого обновления, но может потребовать повторного скачивания",
+        "verifiedAt": "2026-12-27",
+        "references": [
+          "docs/adr/ADR-0002-cleanup-packs.md"
+        ]
+      },
+      "paths": [
+        {
+          "path": "${SYSTEMDRIVE}/$WinREAgent",
+          "minAgeDays": 1
+        }
+      ],
+      "skipIfRunning": ["setup.exe", "setuphost.exe", "TiWorker.exe", "TrustedInstaller.exe", "wusa.exe"],
+      "skipIfPendingReboot": true
+    },
+    {
+      "id": "clean.system.sysreset",
+      "category": "cleaning",
+      "group": "Системное обслуживание",
+      "title": "$SysReset — журналы сброса Windows",
+      "risk": "medium",
+      "defaultSelected": false,
+      "requiresAdmin": true,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "W7, собственная проверка: Журналы средства сброса Windows; пользовательские данные не хранятся, но история сброса будет потеряна",
+        "verifiedAt": "2026-12-27",
+        "references": [
+          "docs/adr/ADR-0002-cleanup-packs.md"
+        ]
+      },
+      "paths": [
+        {
+          "path": "${SYSTEMDRIVE}/$SysReset",
+          "minAgeDays": 1
+        }
+      ],
+      "skipIfPendingReboot": true
+    },
+    {
+      "id": "clean.system.windows-ws",
+      "category": "cleaning",
+      "group": "Системное обслуживание",
+      "title": "$Windows.~WS — временные файлы обновления Windows",
+      "risk": "medium",
+      "defaultSelected": false,
+      "requiresAdmin": true,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "W7, собственная проверка: Временные файлы мастера обновления Windows (Windows Setup); после завершения обновления не нужны",
+        "verifiedAt": "2026-12-27",
+        "references": [
+          "docs/adr/ADR-0002-cleanup-packs.md"
+        ]
+      },
+      "paths": [
+        {
+          "path": "${SYSTEMDRIVE}/$Windows.~WS",
+          "minAgeDays": 1
+        }
+      ],
+      "skipIfRunning": ["setup.exe", "setuphost.exe", "TiWorker.exe", "TrustedInstaller.exe", "wusa.exe"],
+      "skipIfPendingReboot": true
+    },
+    {
+      "id": "clean.system.getcurrent",
+      "category": "cleaning",
+      "group": "Системное обслуживание",
+      "title": "$GetCurrent — временные файлы мастера обновления",
+      "risk": "medium",
+      "defaultSelected": false,
+      "requiresAdmin": true,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "W7, собственная проверка: Временные файлы средства обновления Windows; после завершения обновления не нужны",
+        "verifiedAt": "2026-12-27",
+        "references": [
+          "docs/adr/ADR-0002-cleanup-packs.md"
+        ]
+      },
+      "paths": [
+        {
+          "path": "${SYSTEMDRIVE}/$GetCurrent",
+          "minAgeDays": 1
+        }
+      ],
+      "skipIfRunning": ["setup.exe", "setuphost.exe", "TiWorker.exe", "TrustedInstaller.exe", "wusa.exe"],
+      "skipIfPendingReboot": true
+    },
+    {
+      "id": "clean.system.esd",
+      "category": "cleaning",
+      "group": "Системное обслуживание",
+      "title": "ESD — кэш образов Windows (USB/ISO)",
+      "risk": "medium",
+      "defaultSelected": false,
+      "requiresAdmin": true,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "W7, собственная проверка: Кэш образов установки Windows, созданный при подготовке носителя; удаление освобождает место, но кэш придётся создать заново",
+        "verifiedAt": "2026-12-27",
+        "references": [
+          "docs/adr/ADR-0002-cleanup-packs.md"
+        ]
+      },
+      "paths": [
+        {
+          "path": "${SYSTEMDRIVE}/ESD",
+          "minAgeDays": 1
+        }
+      ],
+      "skipIfPendingReboot": true
+    },
+    {
+      "id": "clean.system.perflogs",
+      "category": "cleaning",
+      "group": "Системное обслуживание",
+      "title": "PerfLogs — журналы производительности Windows",
+      "risk": "medium",
+      "defaultSelected": false,
+      "requiresAdmin": true,
+      "requiresReboot": false,
+      "verification": {
+        "evidence": "W7, собственная проверка: Папка журналов производительности Windows; диагностические отчёты можно создать заново",
+        "verifiedAt": "2026-12-27",
+        "references": [
+          "docs/adr/ADR-0002-cleanup-packs.md"
+        ]
+      },
+      "paths": [
+        {
+          "path": "${SYSTEMDRIVE}/PerfLogs",
+          "minAgeDays": 1
+        }
+      ],
+      "skipIfRunning": ["wpr.exe", "logman.exe"]
     }
   ]
 }

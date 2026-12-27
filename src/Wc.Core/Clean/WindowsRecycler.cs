@@ -26,6 +26,23 @@ internal static class WindowsRecycler
     internal static bool Confirmed(bool authorised, int status, nint destination) =>
         authorised && destination != 0 && (status == 0 || status == CopyEngineDontProcessChildren);
 
+    private static readonly Lazy<System.Collections.Concurrent.BlockingCollection<Action>> StaWorkQueue =
+        new(() => new System.Collections.Concurrent.BlockingCollection<Action>());
+
+    static WindowsRecycler()
+    {
+        _ = StaWorkQueue.Value;
+        var worker = new Thread(() =>
+        {
+            foreach (var work in StaWorkQueue.Value.GetConsumingEnumerable())
+            {
+                try { work(); } catch { /* item callbacks own receipts */ }
+            }
+        }) { IsBackground = true, Name = "OptiBox recycle STA worker" };
+        worker.SetApartmentState(ApartmentState.STA);
+        worker.Start();
+    }
+
     internal static IReadOnlyDictionary<string, DeleteOutcome> Recycle(
         IReadOnlyList<CleanItem> files, nint owner, Func<bool>? cancelled,
         Func<string, bool>? isRuleBlocked = null)
@@ -40,10 +57,15 @@ internal static class WindowsRecycler
         if (Thread.CurrentThread.GetApartmentState() == ApartmentState.STA) Work();
         else
         {
-            var thread = new Thread(Work) { IsBackground = true, Name = "OptiBox recycle" };
-            thread.SetApartmentState(ApartmentState.STA);
-            thread.Start();
-            thread.Join();
+            // Reuse one long-lived STA shell worker for all background chunks instead of
+            // creating and joining a fresh thread per 200 files.
+            using var done = new ManualResetEventSlim(false);
+            StaWorkQueue.Value.Add(() =>
+            {
+                try { Work(); }
+                finally { done.Set(); }
+            });
+            done.Wait();
         }
         return receipts;
     }

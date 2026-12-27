@@ -24,6 +24,7 @@ internal static class EnHome
         ("DISM завершает начатый этап; следующие задания отменены.", "DISM is finishing the current step; subsequent jobs were cancelled."),
         ("Итог DISM не подтверждён: Windows может ещё выполнять очистку. Не запускайте её повторно.", "DISM result is unconfirmed: Windows may still be cleaning up. Do not retry yet."),
         ("Отменено: удаление этого приложения не началось.", "Cancelled: removal of this app was not started."),
+        ("Остановлено по таймауту агента: удаление этого приложения не началось.", "Stopped by the agent timeout: removal of this app was not started."),
         ("Запрос отменён. ", "Request cancelled. "),
         ("Текущий раздел", "Current section"),
         ("Открыть раздел", "Open section"),

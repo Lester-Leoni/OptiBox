@@ -32,6 +32,7 @@ internal static class EnApp2
         ("Удалено навсегда: {0} ({1} файлов). Пропущено (заняты/изменились/нет доступа): {2}, сбои: {3}.", "Permanently deleted: {0} ({1} files). Skipped (busy/changed/no access): {2}, failed: {3}."),
         ("Наблюдаемое изменение свободного места на диске: {0}{1}.", "Observed drive free-space change: {0}{1}."),
         ("Остановлено по ОТМЕНЕ: {0} файлов не тронуты и остались на месте.", "Stopped by CANCEL: {0} files were not touched and stay in place."),
+        ("Остановлено по таймауту агента: {0} файлов не тронуты и остались на месте.", "Stopped by the agent timeout: {0} files were not touched and stay in place."),
         ("Откат выполнен НЕ полностью: восстановлено {0}, конфликтов {1}, ошибок {2}. ", "Revert is NOT complete: restored {0}, conflicts {1}, errors {2}. "),
         ("Откат завершён: восстановлено {0}, конфликтов 0, ошибок 0.", "Revert complete: restored {0}, conflicts 0, errors 0."),
         ("Откат идёт по журналу: чужие новые значения не затираются (conflict), ", "The revert follows the journal: foreign new values are not overwritten (conflict), "),

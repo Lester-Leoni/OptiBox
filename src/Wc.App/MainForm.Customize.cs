@@ -290,7 +290,12 @@ public sealed partial class MainForm
             return;
         }
 
-        var dto = JsonSerializer.Deserialize<BrokerJobs.ApplyCustomizeResultDto>(result.ResultJson!)!;
+        var dto = BrokerResponse.Parse<BrokerJobs.ApplyCustomizeResultDto>(result.ResultJson);
+        if (dto is null)
+        {
+            Log(Loc.Tr("   [ОШИБКА] ответ агента не разобран."));
+            return;
+        }
         Log(Loc.Tr($"Персонализация: применено {dto.Applied}, уже в целевом состоянии {dto.Skipped}, отказано {dto.Refused}."));
         foreach (var d in dto.Details)
             Log("   " + d);

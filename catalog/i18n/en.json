@@ -184,6 +184,12 @@
     "apps.bloat.microsoftcorporationii.quickassist": "Quick Assist",
     "apps.bloat.microsoft.powerautomatedesktop": "Power Automate Desktop",
     "apps.bloat.microsoft.windows.devhome": "Dev Home (deprecated)",
-    "apps.bloat.microsoft.bingtranslator": "Bing Translator"
+    "apps.bloat.microsoft.bingtranslator": "Bing Translator",
+    "clean.system.winreagent": "$WinREAgent — update and recovery leftovers",
+    "clean.system.sysreset": "$SysReset — Windows reset logs",
+    "clean.system.windows-ws": "$Windows.~WS — Windows upgrade temporary files",
+    "clean.system.getcurrent": "$GetCurrent — upgrade wizard temporary files",
+    "clean.system.esd": "ESD — Windows image cache (USB/ISO)",
+    "clean.system.perflogs": "PerfLogs — Windows performance logs"
   }
 }

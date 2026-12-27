@@ -94,6 +94,6 @@ MustPrecede $pipeline 'Assert-Package $zipPath $hashes' '[IO.File]::Move($zipPat
 foreach ($docName in @('README.md', 'AGENTS.md', 'КАРТА_ПРОЕКТА.md')) {
     $docPath = Join-Path $project $docName
     $docText = [IO.File]::ReadAllText($docPath, [Text.Encoding]::UTF8)
-    Check ($docText -notmatch '\b(777|789|799)\b|\b(34|49)\s+(static|статических)') "$docName stale test/static counts"
+    Check ($docText -notmatch '\b(777|789|799|886)\b|\b(34|49)\s+(static|статических)') "$docName stale test/static counts"
 }
 Write-Host "[OK] $script:checks static release checks. No installation or build executed by this gate."

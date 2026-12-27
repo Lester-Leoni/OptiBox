@@ -20,6 +20,7 @@ internal static class EnApp1
         ("   Нажмите «ПОЧИНИТЬ ЖУРНАЛ (UAC)»: файлы не удаляются, а переносятся в карантин; старые сессии после этого не откатываются.", "   Press “REPAIR JOURNAL (UAC)”: files are not deleted, they are moved to quarantine; old sessions are no longer revertible afterwards."),
         ("   новый ключ: ", "   new key: "),
         ("   остановлено по ОТМЕНЕ: применено записей {0} из {1} — они уже в журнале и откатываются «ОТКАТОМ».", "   stopped by CANCEL: {0} of {1} entries applied — they are already in the journal and are reverted by “REVERT”."),
+        ("   выполнено частично: записей {0} из {1} — они уже в журнале и откатываются «ОТКАТОМ».", "   partially completed: {0} of {1} entries applied — they are already in the journal and are reverted by “REVERT”."),
         ("   стало: ", "   now: "),
         ("   точка восстановления: {0}; бэкап ключей: {1}", "   restore point: {0}; key backup: {1}"),
         (" — нажмите, чтобы открыть диагностику и решить, нужен ли откат.", " — press to open diagnostics and decide whether a revert is needed."),

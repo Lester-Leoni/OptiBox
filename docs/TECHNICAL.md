@@ -18,13 +18,13 @@
 ```mermaid
 flowchart LR
     UI["OptiBox.exe (UI, asInvoker)"] -->|"Named Pipe + ParentSecret + SHA-256"| Agent["OptiBox.exe --agent (Elevated)"]
-    Agent --> Policy["WcCapabilityPolicy (27 ops)"]
+    Agent --> Policy["WcCapabilityPolicy (41 ops)"]
     Policy --> Prim["Primitives (Registry / Service / Task / AppX)"]
     Policy --> Clean["CleanEngine + SafeDeleter + WindowsRecycler"]
     Policy --> Tools["DNS / Hosts / USB Eject / WSL Update / DISM"]
     Prim --> Journal["RevertJournal (DPAPI + HMAC-SHA256)"]
     Clean --> Audit["Write-Ahead Audit (deletion-audit.jsonl)"]
-    Catalog["Embedded catalog/*.json (168 entries)"] --> UI
+    Catalog["Embedded catalog/*.json (210 rule entries in 5 catalogs)"] --> UI
     Catalog --> Agent
 ```
 
@@ -116,12 +116,12 @@ flowchart LR
 
 Файлы: `catalog/*.json`, `catalog/i18n/en.json`, `catalog/SCHEMA.md`, `src/Wc.Core/Catalog/*`, `src/Wc.Core/Localization/*`.
 
-- **Текущий состав:** `168` записей (`privacy.json`: `61`, `cleaning.json`: `75`, `apps.json`: `32` + `40` `protectedPackages`), `13` групп (`7` очистки + `6` приватности), `168` переводов заголовков и `13` переводов групп в `en.json`.
+- **Текущий состав:** `210` записей правил в **5** rule-каталогах (`privacy.json`: `61`, `cleaning.json`: `81`, `apps.json`: `32` + `40` `protectedPackages`, `apps-install.json`: `18`, `apps-oem.json`: `18`) + `i18n/en.json` (`174` перевода заголовков и `13` групп основных каталогов). Build-гейт `--validate-catalogs` выводит `6 file(s), 210 entries` (5 rule-файлов + `en.json`).
 - **Инварианты:**
-  - `defaultSelected: false` для всех `168` записей.
-  - Строгая десериализация `CatalogJson.Strict` (`UnmappedMemberHandling = Disallow`, запрет комментариев и висячих запятых).
+  - `defaultSelected: false` для всех `174` записей трёх основных каталогов (`privacy`/`cleaning`/`apps`); закрытые списки `apps-install`/`apps-oem` имеют собственную схему без предвыбора.
+  - Строгая десериализация `CatalogJson.Strict` (`UnmappedMemberHandling = Disallow`, запрет комментариев и висячих запятых), включая `InstallCatalogStore` и `OemCatalogStore`.
   - В рантайме используются только **встроенные** в бинарник копии каталогов.
-  - `CatalogValidator` проверяет: глобальную уникальность ID (включая межфайловую), `protectedPackages` и отсутствие коллизий с `AppxService.ProtectedPackages`, отсутствие `..` в задачах, запрет управляющих символов (`< 0x20`) и `:`, расширенный `SensitiveName`, покрытие всех `168` заголовков и `13` групп в `en.json` без кириллицы.
+  - `CatalogValidator` проверяет все 5 rule-каталогов и `en.json`: глобальную уникальность ID (включая межфайловую с install/OEM), уникальность `WingetId` и `OemCatalog.Package`, `protectedPackages`, отсутствие `..` в задачах, запрет управляющих символов (`< 0x20`) и `:`, `SensitiveName`, покрытие `174` заголовков и `13` групп в `en.json` без кириллицы.
   - Внешняя база `_kudu_review/` (`.gitignore`) хранится только как справочник для исторического генератора `tools/gen-cleaning.ps1` (закрытого флагом `-AllowHistoricalRun`).
 
 ---
@@ -151,7 +151,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -Portable -Sign
 dotnet test .\tests\Wc.Tests\Wc.Tests.csproj -c Release --nologo --filter "CatalogValidatorTests|CatalogTextTests|LocalizationTests|SecurityHardeningTests|PortAndDuplicateTests|SystemSecurityProbeTests"
 ```
 
-- **GitHub Actions CI (`.github/workflows/ci.yml`):** запускает `.\build.ps1 -SkipPublish` на `windows-latest` для `main` и `master` (`permissions: contents: read`). На elevated-раннерах 10 тестов с `[NonElevatedFact]` / Display-ограничением ожидаемо пропускаются (`$expectedNonElevatedSkips` в `build.ps1`).
+- **GitHub Actions CI (`.github/workflows/ci.yml`):** запускает `.\build.ps1 -SkipPublish` на `windows-latest` для `main` и `master` (`permissions: contents: read`), затем проверяет `dotnet list package --vulnerable --include-transitive --format json` с падением job при найденных уязвимостях. NuGet lock-файлы включены (`RestorePackagesWithLockFile`, сборка с `RestoreLockedMode=true`), `TreatWarningsAsErrors=true`. На elevated-раннерах 10 тестов с `[NonElevatedFact]` / Display-ограничением ожидаемо пропускаются (`$expectedNonElevatedSkips` в `build.ps1`) — для их фактического прогона нужен non-elevated терминал.
 - **Упаковка и подпись:** `setup.ps1` (pre-elevation проверка с `Format-QuotedArgs` и полным путём System32 `powershell.exe`) → `install.ps1` (Admin-only ACL, без модификации хранилища сертификатов и без удаления неизвестных файлов). Неподписанные/dev-артефакты всегда маркируются `-TEST.zip`.
 - **Точки отката на GitHub:**
   - `pre-audit-remediation` (`9d63c85`) — состояние до волн исправлений A–D.
@@ -167,3 +167,29 @@ dotnet test .\tests\Wc.Tests\Wc.Tests.csproj -c Release --nologo --filter "Catal
 - Проверка `$env:WC_RUN_LIVE_TESTS = '1'` (`[LiveFact]` тесты: реестр, службы, задачи, flush DNS, откат старой сессии).
 - Проверка принудительного извлечения составного USB-диска, экспорта WSL `.tar` с отменой и ручного создания точки восстановления.
 - Визуальная приёмка при масштабировании 125%–200%, переключении RU/EN и тёмной/светлой тем.
+
+---
+
+## План v2 (W0–W16)
+
+Архитектурные решения: `docs/adr/ADR-0001..0017`, правила clean-room: `docs/CLEANROOM.md`.
+
+- **Виджет и процессы (W1–W2):** `Status/SystemLoadSampler.cs` (Win32 memory/CPU, без WMI; там же класс `ProcessService` с защитой образов и перепроверкой PID/имени/StartTime), `src/Wc.App/SystemLoadWidget.cs` (три режима, Ctrl+Alt+O, позиция в `AppSettings.Widget`), `Status/ProcessSampler.cs` (CPU-дельты и подпись через `WinVerifyTrust` — несамостоятельная метка «Microsoft» по одному Subject не выставляется).
+- **Windows Update (W3):** `Systems/WindowsUpdateCenterService.cs` — WUA COM только Software-обновления, повторное разрешение `UpdateID + RevisionNumber`, EULA не принимается автоматически, активные часы/пауза через `HKLM\SOFTWARE\Microsoft\WindowsUpdate\UX\Settings` (журнал + откат). `InstallWindowsUpdates` и `InstallDriverUpdates` исполняются внутри изолированного дочернего worker-процесса `OsUpdateWorker` (`--os-update-worker` с привязкой к elevated родителю, хэшу входа и секрету), чтобы агент гарантированно завершал дерево worker при cancel/дедлайне/обрыве pipe. Capabilities: `InstallWindowsUpdates` (IrreversibleMutation + RestorePointGate), `ConfigureWindowsUpdate` (ReversibleMutation). `RunOsRepair` понимает `WuRepair` (DISM RestoreHealth + SFC, `ProcessProbe` связан с дедлайном пакета через `CancellationToken`).
+- **CLI и автоматизация (W4–W6):** `--cli` в `Program.cs` → `src/Wc.App/Cli/CliRunner.cs`; пресеты `safe` (low; в non-elevated очистке исключаются `RequiresAdmin`), `standard` (low+medium), `advanced` (все); `--rules` резолвит точные ID из каталога (явный admin-ID без `--elevate` отклоняется, неизвестные ID/параметры → код 2); `--what-if` ничего не меняет, destructive без `--yes` → код 2; exit code `0` и `ok:true` только при нуле неподтверждённых ошибок удаления/аудита. `EnableCli` выключает CLI (код 3). `Systems/ScheduledMaintenanceService.cs` создаёт задачу только в `\OptiBox\` на фиксированном диске с фиксированными аргументами; удаление проверяется повторным чтением (`Uninstall` и `install.ps1 -Uninstall`, задача удаляется до файлов). Профиль настроек: `Settings/ConfigProfile.cs` (schema=1, strict, лимит 128 КБ, полный diff включая все флаги и списки твиков, отдельное подтверждение новых рискованных флагов в UI). Флаги `FeatureFlags` — UX opt-in для кнопок UI (агент защищён закрытыми capability и валидацией payload, но не читает пользовательский `settings.json`). Между GUI/CLI действует mutex брокерных пакетов `Local\OptiBox.Broker` и mutex удаления `Local\OptiBox.Clean`.
+- **Очистка (W7–W9):** новые системные цели — точный allowlist в `CatalogValidator` и `DeletionPathPolicy` (`SystemRootTargets`); `Windows.old` запрещён везде. Сервисные папки обновлений имеют `skipIfRunning` и `skipIfPendingReboot` (проверяются и в Analyze, и повторно в Clean); `PerfLogs` — `risk: medium` (не входит в `safe`). `UserCleanerImportService` принимает только `FileKey` с маской `*`/`*.*`, конвертирует `%VAR%` в `${VAR}`, риск всегда `high`; `ExcludeKey` проверяет `parts.Length >= 3`; `UserCleanerStore` ограничивает чтение по размеру до `Read`; агент повторно валидирует `CustomRules`. `SecureWipeService` — собственная узкая политика путей (запрет Windows/ProgramFiles/ProgramData/Boot/чужих профилей/корней и reparse-предков, `nLinks == 1`), запись на закреплённом хэндле `OpenWriteNoFollowPinned` (`FileShare.None`) и удаление по disposition хэндла; при отмене файл не усекается до нуля и сопровождается явным предупреждением о частичной перезаписи; временный файл свободного места удаляется в `finally`, `Ok` только при всех завершённых проходах.
+- **Драйверы и приложения (W10–W11, W14):** `DriverCenterService` (CIM problem devices + парсер реального `pnputil /enum-drivers` с раздельной датой/версией из строки `date version` и явным ANSI CP), `DriverBackupGuard` — HMAC-подписанный манифест экспорта на производном машинном ключе. `RestoreDriverPackage` переносит только хэш-проверенные файлы во временный admin-only staging и вызывает `pnputil` по защищённому пути; `DeleteDriverPackage` требует манифест с конкретным `oemNN.inf`, сверку хэшей бэкапа и `RestorePointGate`. `apps-install.json` / `apps-oem.json` — собственные закрытые каталоги со строгими загрузчиками (уникальность `WingetId`/package и не-null `entries`); `PackageUpdates` не вызывает `ReleaseComObject` на WinRT-проекциях (lifetime у GC/CsWinRT) и сериализует тяжёлые операции через `SemaphoreSlim`; `ProvisioningService` — all-users/provisioned удаление только для OEM allowlist.
+- **Система, сеть, оборудование (W12–W13, W15):** `DefaultAppsService` (AssocQueryString, без взлома UserChoice), `FolderRelocationService` и `WallpaperService` исполняются через elevated capabilities `RelocateUserFolder` / `SetDesktopWallpaper` и пишут в подписанный журнал агента через `LazySessionSink` (оба отклоняют over-the-shoulder с чужим профилем, где shell API менял бы профиль администратора); `moveFiles` переносит файлы с точным манифестом и `KnownFolderRevertStep` возвращает их до возврата пути. Частичные ошибки DNS/DoH сохраняют фактический `AfterJson` и помечаются `IsError=true` (не `Ok=true`); `DohService.Clear` удаляет только пресетные записи OptiBox и не трогает сторонние DoH-серверы. `ContextMenuService` передаёт `"%V"`/`"%1"`, `Program` распознаёт путь цели; `UserPathService` не превращает `Skip` в `Change`. `OptionalFeaturesService` (DISM, allowlist, capability `ManageOptionalFeatures` + restore point), `NetworkDiagnosticsService` (честный `RebootRequired` при частичном сбросе), `HardwareHealthService` (один PowerShell-вызов, nullable-датчики). `SetPowerPlan` — ReversibleMutation с журналом `powerplan` и `PowerPlanRevertStep`.
+- **Локализация (W16):** `Localization/EnPlanV2.cs` — пары для новых строк; неизвестные строки по-прежнему падают в русский и попадают в `Loc.Missing`.
+
+### Второй проход плана v2
+
+- **Виджет:** `Status/PdhSampler.cs` (`PdhDiskSampler` через `PdhAddEnglishCounterW`, `NetworkRateSampler`), `Status/WidgetHotkeys.cs`-логика в `PdhSampler.cs`; `SystemLoadWidget` — история 60 с, скрытие в fullscreen (`GetForegroundWindow` + `GetWindowRect`, исключая shell-классы), snap к краю, клавиатура, настраиваемая горячая клавиша.
+- **Процессы:** `Status/ProcessSampler.cs` — CPU-дельты по `TotalProcessorTime` между снимками, путь (`MainModule`) и проверка подписи через `WinVerifyTrust` (офлайн-флаг кэша, без сетевого CRL-ожидания); PID+StartTime как ключ.
+- **CLI:** `--elevate` (analyze+execute одним пакетом через брокера), `--permanent` только с `--elevate`.
+- **Автоматизация:** `ScheduledMaintenanceDays` (1–7), `Logs/last-maintenance.json` (`ScheduledMaintenanceService.RecordRun/ReadLastRun`), уведомление о завершении и статус последнего запуска.
+- **Очистка:** `UserCleanerStore.ListFiles/RemoveAll`, `ReloadCleanRulesFromStore` (горячее обновление списка), `DetectOS`; затирание свободного места в агенте (`SecureWipePayload.FreeSpaceRoot/MaxBytes`, `JobSecureWipeFreeSpace`, только `DriveType.Fixed`).
+- **Драйверы/приложения:** `DriverCenterService.DriverStoreSize` (FileRepository), `FirmwareHandoffNote`; `PackageUpdates.RollbackCandidates/RollbackAsync`; `InstallCatalogStore` группы/заметки через `Loc.Tr`.
+- **Система/сеть:** `FolderRelocationService.Relocate(..., moveFiles)`; capability `ReadOptionalFeatures` (ReadOnly); `WallpaperService` + `WallpaperRevertStep` (op type `wallpaper` в `ApplyEngine.CreateRevertStep`); `UacInfoService` (только чтение); 2 твика времени/даты; 3-й verb контекстного меню (`*\shell`); `NetworkDiagnosticsService.RenewDhcp`; `HardwareHealthSnapshot.DiskActivity`.
+- **OEM/Sysprep:** `ProvisioningService.IsVirtualMachine/RunSysprepAudit/InstalledOemPackages`, проверка `SignatureKind=Store` в `RemoveAllUsers`; capability `RunSysprep` (Irreversible, только VM).
+- **Локализация:** `Localization/LanguagePack.cs` (`LanguagePacks` — реестр версионируемых пакетов, `Validate`, built-in `en` из `EnStrings`), `Loc.TranslateFor/Translate` сначала смотрят в пакет, затем в `EnStrings`.

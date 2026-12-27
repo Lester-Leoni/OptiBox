@@ -89,7 +89,7 @@ $projects = @(
 )
 foreach ($p in $projects) {
     Write-Host "Building $p" -ForegroundColor DarkCyan
-    & dotnet build $p -c $Configuration --nologo -v minimal
+    & dotnet build $p -c $Configuration --nologo -v minimal -p:RestoreLockedMode=true
     if ($LASTEXITCODE -ne 0) { throw "Build failed: $p" }
 }
 

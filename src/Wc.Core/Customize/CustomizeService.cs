@@ -166,6 +166,52 @@ public static class CustomizeService
             "Не приглушать громкость остальных программ во время звонков", 10240, false, false,
             CustomizeRefreshScope.None,
             [new(@"HKCU:\Software\Microsoft\Multimedia\Audio", "UserDuckingPreference", RegistryValueKind.DWord, "3", "2", DefaultWhenMissing: false)]),
+
+        new("customize.system.game-mode", "Система",
+            "Игровой режим Windows", 10240, false, false,
+            CustomizeRefreshScope.None,
+            [new(@"HKCU:\Software\Microsoft\GameBar", "AutoGameModeEnabled", RegistryValueKind.DWord, "1", "0", DefaultWhenMissing: false)]),
+
+        new("customize.system.hags", "Система",
+            "Аппаратное ускорение планирования GPU (HAGS)", 10240, true, true,
+            CustomizeRefreshScope.None,
+            [new(@"HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers", "HwSchMode", RegistryValueKind.DWord, "2", "1", DefaultWhenMissing: false)]),
+
+        new("customize.system.storage-sense", "Система",
+            "Контроль памяти (Storage Sense)", 10240, false, false,
+            CustomizeRefreshScope.None,
+            [new(@"HKCU:\Software\Microsoft\Windows\CurrentVersion\StorageSense\Parameters\StoragePolicy", "01", RegistryValueKind.DWord, "1", "0", DefaultWhenMissing: false)]),
+
+        new("customize.system.animations", "Система",
+            "Анимации окон и меню", 10240, false, true,
+            CustomizeRefreshScope.None,
+            [new(@"HKCU:\Control Panel\Desktop\WindowMetrics", "MinAnimate", RegistryValueKind.String, "1", "0", DefaultWhenMissing: false)]),
+
+        // Plan v2 (W13): safe HKCU-only additions (notifications, Start menu). UAC is never changed.
+        new("customize.system.toast-notifications", "Система",
+            "Уведомления приложений (баннеры и звук)", 10240, false, false,
+            CustomizeRefreshScope.None,
+            [new(@"HKCU:\Software\Microsoft\Windows\CurrentVersion\PushNotifications", "ToastEnabled", RegistryValueKind.DWord, "1", "0", DefaultWhenMissing: false)]),
+
+        new("customize.start.recommendations", "Меню «Пуск»",
+            "Рекомендации в меню «Пуск» (Windows 11)", 22000, false, false,
+            CustomizeRefreshScope.None,
+            [new(@"HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced", "Start_IrisRecommendations", RegistryValueKind.DWord, "1", "0", DefaultWhenMissing: true)]),
+
+        new("customize.start.recent-apps", "Меню «Пуск»",
+            "Недавно добавленные приложения в меню «Пуск»", 10240, false, false,
+            CustomizeRefreshScope.None,
+            [new(@"HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced", "Start_TrackProgs", RegistryValueKind.DWord, "1", "0", DefaultWhenMissing: false)]),
+
+        new("customize.system.time-24h", "Система",
+            "24-часовой формат времени", 10240, false, false,
+            CustomizeRefreshScope.None,
+            [new(@"HKCU:\Control Panel\International", "sTimeFormat", RegistryValueKind.String, "HH:mm", "hh:mm tt", DefaultWhenMissing: false)]),
+
+        new("customize.system.date-iso", "Система",
+            "Дата в формате ГГГГ-ММ-ДД", 10240, false, false,
+            CustomizeRefreshScope.None,
+            [new(@"HKCU:\Control Panel\International", "sShortDate", RegistryValueKind.String, "yyyy-MM-dd", "dd.MM.yyyy", DefaultWhenMissing: false)]),
     ];
 
     public static CustomizeSettingDef? Find(string id) =>

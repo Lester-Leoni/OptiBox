@@ -76,7 +76,10 @@ public sealed class CleanEngine
     internal Func<DateTime> UtcNow { get; set; } = static () => DateTime.UtcNow;
 
     internal SafeDeleter Deleter => _deleter;
+    internal Func<bool> IsPendingReboot { get; set; } = static () => Status.PendingReboot.Read().Pending;
     public CleanEngine(SafeDeleter? deleter = null) => _deleter = deleter ?? new SafeDeleter();
+
+    private const string CleanMutexName = @"Local\OptiBox.Clean";
 
     /// <param name="progress">Rules done and rules total, called after every rule.</param>
     /// <param name="cancelled">P1-5: checked before every rule; true ends the scan early and
@@ -95,10 +98,17 @@ public sealed class CleanEngine
 
         var skippedRules = new List<SkippedRule>();
 
+        var pendingReboot = IsPendingReboot();
         for (var ruleIndex = 0; ruleIndex < ruleList.Count; ruleIndex++)
         {
             if (cancelled?.Invoke() == true) { cancelledEarly = true; break; }
             var rule = ruleList[ruleIndex];
+            if (rule.SkipIfPendingReboot && pendingReboot)
+            {
+                skippedRules.Add(new SkippedRule(rule.Id, CatalogText.Title(rule),
+                    Loc.Tr("требуется перезагрузка Windows — правило пропущено до перезагрузки")));
+                continue;
+            }
             var running = RunningBlockers(rule.SkipIfRunning);
             if (running.Count > 0)
             {
@@ -200,6 +210,28 @@ public sealed class CleanEngine
         DeleteMode mode = DeleteMode.Recycle, IReadOnlyCollection<string>? exclusions = null,
         Action<int, int>? progress = null, Func<bool>? cancelled = null, nint recycleWarningOwner = default)
     {
+        // One deletion pass per Windows session: concurrent GUI, CLI and elevated agents must
+        // not delete the same scan items or race on audit-log rotation.
+        using var mutex = new Mutex(initiallyOwned: false, CleanMutexName);
+        var ownsMutex = false;
+        try
+        {
+            try { ownsMutex = mutex.WaitOne(TimeSpan.FromSeconds(20)); }
+            catch (AbandonedMutexException) { ownsMutex = true; }
+            if (!ownsMutex)
+                throw new InvalidOperationException(Loc.Tr("Очистка уже выполняется другим процессом OptiBox — повторите после её завершения."));
+            return CleanCore(scan, rules, itemIds, mode, exclusions, progress, cancelled, recycleWarningOwner);
+        }
+        finally
+        {
+            if (ownsMutex) mutex.ReleaseMutex();
+        }
+    }
+
+    private CleanReceipt CleanCore(CleanScan scan, IReadOnlyList<CleanRule> rules, IEnumerable<string> itemIds,
+        DeleteMode mode, IReadOnlyCollection<string>? exclusions,
+        Action<int, int>? progress, Func<bool>? cancelled, nint recycleWarningOwner)
+    {
         if (scan.Cancelled) throw new InvalidOperationException(Loc.Tr("Проверка была остановлена. Повторите её."));
         if (mode is not (DeleteMode.Permanent or DeleteMode.Recycle))
             throw new ArgumentOutOfRangeException(nameof(mode));
@@ -225,16 +257,18 @@ public sealed class CleanEngine
             return running;
         }
 
+        var pendingReboot = IsPendingReboot();
         foreach (var r in rules)
         {
-            if (r.SkipIfRunning.Any(IsProcessRunningCached))
+            if ((r.SkipIfPendingReboot && pendingReboot) || r.SkipIfRunning.Any(IsProcessRunningCached))
                 blockedRules.TryAdd(r.Id, 0);
         }
 
         bool IsRuleBlockedNow(string ruleId)
         {
             if (blockedRules.ContainsKey(ruleId)) return true;
-            if (rulesById.TryGetValue(ruleId, out var r) && r.SkipIfRunning.Any(IsProcessRunningCached))
+            if (rulesById.TryGetValue(ruleId, out var r) &&
+                ((r.SkipIfPendingReboot && IsPendingReboot()) || r.SkipIfRunning.Any(IsProcessRunningCached)))
             {
                 blockedRules.TryAdd(ruleId, 0);
                 return true;

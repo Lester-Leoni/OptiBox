@@ -30,3 +30,23 @@ jobs:
       - name: Run build, catalog validation, static checks, and offline xUnit tests
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -SkipPublish
+
+      - name: Fail on known vulnerable NuGet packages (including transitive)
+        shell: powershell
+        run: |
+          $jsonText = dotnet list .\tests\Wc.Tests\Wc.Tests.csproj package --vulnerable --include-transitive --format json
+          if ($LASTEXITCODE -ne 0) { throw "NuGet vulnerability query failed ($LASTEXITCODE)" }
+          $report = $jsonText | ConvertFrom-Json
+          foreach ($proj in @($report.projects)) {
+            if (-not $proj.PSObject.Properties['frameworks']) { continue }
+            foreach ($fw in @($proj.frameworks)) {
+              foreach ($bucket in @('topLevelPackages', 'transitivePackages')) {
+                if (-not $fw.PSObject.Properties[$bucket] -or $null -eq $fw.$bucket) { continue }
+                foreach ($pkg in @($fw.$bucket)) {
+                  if ($null -ne $pkg -and $pkg.PSObject.Properties['vulnerabilities'] -and @($pkg.vulnerabilities).Count -gt 0) {
+                    throw "Vulnerable NuGet package: $($pkg.id) $($pkg.resolvedVersion)"
+                  }
+                }
+              }
+            }
+          }

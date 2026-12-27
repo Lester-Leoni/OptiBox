@@ -410,6 +410,7 @@ public sealed class ApplyEngine
                 Loc.Tr($"Journal session не загружена и откат запрещён ({reason ?? "not found"}): {sessionId}"));
 
         var items = new List<ChangeSet.RevertItem>();
+        var statusUpdates = new List<(Guid EntryId, string Status)>();
         // Conflicts and failed recovery attempts are NOT terminal. The same safe step
         // checks live before/after again on retry; no forced restoration is inferred.
         foreach (var e in Enumerable.Reverse(entries))
@@ -445,14 +446,25 @@ public sealed class ApplyEngine
                 RevertOutcome.IrreversibleByDesign => "Irreversible",
                 _ => "RevertFailed",
             };
-            if (status != e.Status)
-                _journal.SetStatus(sessionId, e.Id, status); // a write failure must not be reported as a durable success
+            if (status != e.Status) statusUpdates.Add((e.Id, status));
             items.Add(item);
+        }
+        if (statusUpdates.Count > 0)
+        {
+            try { _journal.SetStatuses(sessionId, statusUpdates); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or System.Security.SecurityException)
+            {
+                // Never discard the outcomes of OS steps that already ran just because the
+                // status note could not be persisted afterwards. Surface the degraded journal
+                // state explicitly as a non-success receipt item.
+                items.Add(new ChangeSet.RevertItem($"journal {sessionId}", RevertOutcome.Failed,
+                    Loc.Tr("откат выполнен по указанным элементам, но статусы журнала не сохранены на диск — проверьте журнал перед повторным откатом: ") + ex.Message));
+            }
         }
         return items;
     }
 
-    private static IRevertStep CreateRevertStep(JournalEntry e) => e.OpType switch
+    internal static IRevertStep CreateRevertStep(JournalEntry e) => e.OpType switch
     {
         "registry" => RegistryService.DeserializeStep(e.BeforeJson, e.AfterJson!),
         "service" when e.Intent == ServiceManager.StartNowIntent => new ServiceStartRevertStep(
@@ -466,6 +478,19 @@ public sealed class ApplyEngine
             JsonSerializer.Deserialize<TaskOpData>(e.AfterJson!)!),
         "dns" => CreateDnsRevertStep(e),
         "hosts" => CreateHostsRevertStep(e),
+        // Plan v2: reversible operations that record their own before/after JSON
+        "knownfolder" => new Systems.KnownFolderRevertStep(
+            JsonSerializer.Deserialize<Systems.KnownFolderData>(e.BeforeJson)!,
+            JsonSerializer.Deserialize<Systems.KnownFolderData>(e.AfterJson!)!),
+        "doh" => new Network.DohRevertStep(
+            JsonSerializer.Deserialize<Network.DohEntry[]>(e.BeforeJson) ?? [],
+            JsonSerializer.Deserialize<Network.DohEntry[]>(e.AfterJson!) ?? []),
+        "wallpaper" => new Systems.WallpaperRevertStep(
+            JsonSerializer.Deserialize<Systems.WallpaperData>(e.BeforeJson)!,
+            JsonSerializer.Deserialize<Systems.WallpaperData>(e.AfterJson!)!),
+        "powerplan" => new Systems.PowerPlanRevertStep(
+            JsonSerializer.Deserialize<Systems.PowerPlanOpData>(e.BeforeJson)!,
+            JsonSerializer.Deserialize<Systems.PowerPlanOpData>(e.AfterJson!)!),
         _ => throw new InvalidOperationException($"Unknown journalled op type: {e.OpType}"),
     };
 

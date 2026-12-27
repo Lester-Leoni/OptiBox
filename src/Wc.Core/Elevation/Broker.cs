@@ -36,6 +36,25 @@ public enum WcCapability
     ApplyCustomizations,// closed Windows customization toggles (journal-first, revertable)
     WslUpdate,          // hardcoded wsl.exe --update without user-supplied arguments
     ForceEjectDrive,    // flush + dismount + PnP eject for a validated removable/USB drive letter
+    ExportDrivers,      // pnputil /export-driver * <folder> (backup before driver changes)
+    DeleteDriverPackage,// pnputil /delete-driver oemNN.inf /uninstall /force after backup check
+    RunOsRepair,        // closed set: sfc /scannow, DISM ScanHealth/RestoreHealth, chkdsk /scan
+    SetPowerPlan,       // powercfg /setactive for a live plan GUID
+    SetServiceStartup,  // journal-first service startup type for a live non-protected service
+    // Plan v2 (W3, W9, W10, W12, W13, W15)
+    InstallWindowsUpdates,   // WUA COM: install explicitly selected software updates (re-resolved)
+    ConfigureWindowsUpdate,  // active hours / pause through UX settings, journal-first
+    SecureWipe,              // overwrite + delete explicitly chosen files (irreversible)
+    RestoreDriverPackage,    // pnputil /add-driver from a validated backup folder
+    ManageOptionalFeatures,  // DISM enable/disable from a closed allowlist
+    ApplyContextMenu,        // HKCU shell verbs, journal-first
+    SetUserPath,             // HKCU\Environment PATH, journal-first
+    SetDoh,                  // DoH presets (Windows 11), journal-first
+    ResetNetwork,            // netsh winsock reset + int ip reset (reboot required)
+    ReadOptionalFeatures,    // read-only DISM feature state for the closed allowlist
+    RunSysprep,              // W14: sysprep /audit /reboot, VM-only, explicit confirmation
+    RelocateUserFolder,      // W12: known-folder path (and optional file move) journaled in the elevated journal
+    SetDesktopWallpaper,     // W13: desktop wallpaper journaled in the elevated journal
 }
 
 public enum WcCapabilityCategory
@@ -59,6 +78,7 @@ public static class WcCapabilityPolicy
             [WcCapability.ListBloatware] = WcCapabilityCategory.ReadOnly,
             [WcCapability.RestorePoints] = WcCapabilityCategory.ReadOnly,
             [WcCapability.JournalIntegrity] = WcCapabilityCategory.ReadOnly,
+            [WcCapability.ReadOptionalFeatures] = WcCapabilityCategory.ReadOnly,
 
             [WcCapability.RepairJournal] = WcCapabilityCategory.JournalRepair,
 
@@ -85,6 +105,25 @@ public static class WcCapabilityPolicy
             [WcCapability.DisableDefenderRealtime] = WcCapabilityCategory.IrreversibleMutation,
             [WcCapability.WslUpdate] = WcCapabilityCategory.IrreversibleMutation,
             [WcCapability.ForceEjectDrive] = WcCapabilityCategory.IrreversibleMutation,
+            [WcCapability.ExportDrivers] = WcCapabilityCategory.IrreversibleMutation,
+            [WcCapability.DeleteDriverPackage] = WcCapabilityCategory.IrreversibleMutation,
+            [WcCapability.RunOsRepair] = WcCapabilityCategory.IrreversibleMutation,
+            [WcCapability.SetPowerPlan] = WcCapabilityCategory.ReversibleMutation,
+            [WcCapability.SetServiceStartup] = WcCapabilityCategory.ReversibleMutation,
+
+            [WcCapability.ConfigureWindowsUpdate] = WcCapabilityCategory.ReversibleMutation,
+            [WcCapability.ApplyContextMenu] = WcCapabilityCategory.ReversibleMutation,
+            [WcCapability.SetUserPath] = WcCapabilityCategory.ReversibleMutation,
+            [WcCapability.SetDoh] = WcCapabilityCategory.ReversibleMutation,
+            [WcCapability.RelocateUserFolder] = WcCapabilityCategory.ReversibleMutation,
+            [WcCapability.SetDesktopWallpaper] = WcCapabilityCategory.ReversibleMutation,
+
+            [WcCapability.InstallWindowsUpdates] = WcCapabilityCategory.IrreversibleMutation,
+            [WcCapability.SecureWipe] = WcCapabilityCategory.IrreversibleMutation,
+            [WcCapability.RestoreDriverPackage] = WcCapabilityCategory.IrreversibleMutation,
+            [WcCapability.ManageOptionalFeatures] = WcCapabilityCategory.IrreversibleMutation,
+            [WcCapability.ResetNetwork] = WcCapabilityCategory.IrreversibleMutation,
+            [WcCapability.RunSysprep] = WcCapabilityCategory.IrreversibleMutation,
         };
 
     public static WcCapabilityCategory CategoryOf(WcCapability cap) =>
@@ -101,19 +140,22 @@ public static class WcCapabilityPolicy
 public static class BrokerJobs
 {
     public const string JournalBlockedError = "задание не выполнено: ключ целостности журнала подменён - деструктивные операции отказаны до разбора";
+    public const string JournalUnavailableError = "задание не выполнено: журнал целостности недоступен (ключ нечитаем или не создан) — деструктивные операции отказаны до восстановления";
     public sealed record ApplyPayload(string EntryId);
     public sealed record ApplyBatchPayload(string[] EntryIds);
     /// <summary>RuleIds empty = all rules of cleaning.json. Exclusions come from the UI
     /// keep-list so the PREVIEW already leaves kept paths out (they are skipped again at
     /// delete time - the engine never trusts the preview).</summary>
-    public sealed record CleanAnalyzePayload(string[]? RuleIds = null, string[]? Exclusions = null);
+    public sealed record CleanAnalyzePayload(string[]? RuleIds = null, string[]? Exclusions = null,
+        Clean.CleanRule[]? CustomRules = null);
     /// <summary>A4: ScanSessionId binds execution to the scan the USER has seen (empty =
     /// the same-session scan, used by the maintenance package). Exclusions come from the
     /// UI keep-list; the engine honours them per file.</summary>
     public sealed record CleanExecutePayload(string[] RuleIds, string Mode = "Recycle",
-        Guid ScanSessionId = default, string[]? Exclusions = null, bool IncludeFullPathsInAudit = false);
+        Guid ScanSessionId = default, string[]? Exclusions = null, bool IncludeFullPathsInAudit = false,
+        int ExpectedItemCount = 0, Clean.CleanRule[]? CustomRules = null);
     public sealed record RemoveBloatwarePayload(string[] EntryIds, string[] Packages, bool Deprovision = false,
-        string[]? ExpectedFullNames = null, string? ExpectedSid = null);
+        string[]? ExpectedFullNames = null, string? ExpectedSid = null, bool AllUsers = false);
     public sealed record SetStartupPayload(string ApprovedPath, string ValueName, bool Enable);
     public sealed record SetStartupTaskPayload(string TaskPath, bool Enable);
     public sealed record CustomizeItemPayload(string Id, bool Enable);
@@ -129,6 +171,22 @@ public static class BrokerJobs
         string[] ExpectedVolumes,
         string[] ExpectedVolumeGuids);
     public sealed record ForceEjectPayload(string DriveLetter, ForceEjectExpectedIdentity? Expected = null);
+    public sealed record DriverMaintenancePayload(string Op, string? Target = null, string? InfName = null);
+    public sealed record OsRepairPayload(string Op);
+    public sealed record SetPowerPlanPayload(string Guid);
+    public sealed record SetServiceStartupPayload(string Name, string Startup);
+    // Plan v2 payloads
+    public sealed record UpdateSelectionDto(string UpdateId, int RevisionNumber);
+    public sealed record InstallWindowsUpdatesPayload(UpdateSelectionDto[] Selected);
+    public sealed record ConfigureWindowsUpdatePayload(string Mode, int StartHour = 0, int EndHour = 0, int Days = 0);
+    public sealed record SecureWipePayload(string[] Paths, int Passes = 1, string? FreeSpaceRoot = null, long MaxBytes = 0);
+    public sealed record OptionalFeaturePayload(string Feature, bool Enable);
+    public sealed record ContextMenuPayload(string VerbId, bool Enable);
+    public sealed record UserPathPayload(string[] Entries);
+    public sealed record SetDohPayload(string PresetId, bool Clear = false);
+    public sealed record ResetNetworkPayload(string? AdapterName = null);
+    public sealed record RelocateFolderPayload(string FolderId, string Target, bool MoveFiles = false);
+    public sealed record SetWallpaperPayload(string Path);
     public sealed record ForceEjectLockDto(int Pid, DateTime StartTimeUtc, string ProcessName, string Detail, bool CanTerminate);
     public sealed record ForceEjectResultDto(bool Ok, bool Flushed, bool Dismounted, bool DeviceEjected,
         string Detail, ForceEjectLockDto[] BlockingProcesses, bool PartialDismount = false);
@@ -195,7 +253,7 @@ public static class BrokerJobs
     public sealed record CleanExecuteResultDto(long FreedBytes, int Deleted, int Skipped, int Failed,
         CleanReceiptItemDto[] ItemsPreview, string? RestorePointNote = null, int Cancelled = 0,
         long RecycledBytes = 0, long? ObservedFreeSpaceDeltaBytes = null,
-        int AuditSkipped = 0, int AuditWriteFailures = 0);
+        int AuditSkipped = 0, int AuditWriteFailures = 0, bool TimedOut = false);
 
     public sealed record CleanReceiptItemDto(string Outcome, string Path, long Bytes, string Detail);
 }
@@ -278,6 +336,28 @@ public static class BrokerJobRunner
         + $" {BrokerIntegrity.ParentSecretArg} {parentSecret ?? BrokerIntegrity.NewParentSecret()}"
         + $" --lang {language ?? Loc.Code(Loc.Language)}";
 
+    /// <summary>Builds a failure that still carries every per-job result the agent returned.
+    /// A batch is sequential: if job N fails, jobs 1..N-1 may already have mutated the system.
+    /// Hiding those receipts from the UI makes the user retry work that was already done.</summary>
+    internal static BrokerResult? FailureFromResults(IReadOnlyList<JobRequest> jobs,
+        IReadOnlyList<(bool Ok, string? ResultJson, string? Error)> results, int childPid)
+    {
+        for (var i = 0; i < jobs.Count && i < results.Count; i++)
+        {
+            if (results[i].Ok) continue;
+            var all = results.Select(r => r.ResultJson).ToList();
+            // ResultJson must belong to the FAILED job (never a later successful neighbour);
+            // AllResults still carries every per-job receipt in original positions.
+            var failedReceipt = results[i].ResultJson;
+            return new BrokerResult(false, false, failedReceipt,
+                $"agent job {jobs[i].Capability} failed: {results[i].Error}", childPid)
+            {
+                AllResults = all,
+            };
+        }
+        return null;
+    }
+
     /// <summary>Runs the whole batch under ONE UAC prompt over a Named Pipe.
     /// <paramref name="sessionStarted"/> is called BEFORE the UAC prompt so
     /// the UI can track live progress and arm the ОТМЕНА button at once.</summary>
@@ -298,6 +378,24 @@ public static class BrokerJobRunner
 
     public static BrokerResult RunJobs(string agentPath, IReadOnlyList<JobRequest> jobs,
         bool elevate = true, int? timeoutMs = null, Action<string>? sessionStarted = null)
+    {
+        // GUI and CLI (including scheduled maintenance) share one broker batch at a time per
+        // logon session — two elevated agents must never mutate OS/journal concurrently.
+        using var brokerMutex = new Mutex(initiallyOwned: false, @"Local\OptiBox.Broker");
+        var owns = false;
+        try
+        {
+            try { owns = brokerMutex.WaitOne(TimeSpan.FromSeconds(5)); }
+            catch (AbandonedMutexException) { owns = true; }
+            if (!owns)
+                return BrokerResult.Fail(Loc.Tr("Другой пакет привилегированных операций уже выполняется или останавливается — дождитесь его завершения."));
+            return RunJobsCore(agentPath, jobs, elevate, timeoutMs, sessionStarted);
+        }
+        finally { if (owns) brokerMutex.ReleaseMutex(); }
+    }
+
+    private static BrokerResult RunJobsCore(string agentPath, IReadOnlyList<JobRequest> jobs,
+        bool elevate, int? timeoutMs, Action<string>? sessionStarted)
     {
         if (jobs.Count == 0) return BrokerResult.Fail("no jobs requested");
         if (!File.Exists(agentPath)) return BrokerResult.Fail($"agent not found: {agentPath}");
@@ -463,7 +561,11 @@ public static class BrokerJobRunner
 
             if (timedOut)
             {
-                Trace("agent timed out on pipe");
+                Trace("agent timed out on pipe - sending cancel before giving up");
+                liveSession.RequestCancel();
+                // Give the agent a moment to stop at its next safe boundary (AUD-04). It now
+                // checks the batch deadline/cancel inside long clean/removal loops.
+                try { child.WaitForExit(5000); } catch { /* already gone */ }
                 return BrokerResult.Fail(Loc.Tr($"агент не завершился за {effectiveTimeoutMs / 1000} с — возможно, он ещё работает"));
             }
 
@@ -498,11 +600,13 @@ public static class BrokerJobRunner
                 };
             }
 
-            // Per-job errors first - the specific reason beats the batch summary.
+            // Per-job errors first - the specific reason beats the batch summary, but the
+            // completed jobs' receipts must stay visible to the caller (AUD-05).
             var results = file.Results;
-            for (var i = 0; i < jobs.Count && i < results.Count; i++)
-                if (!results[i].Ok)
-                    return BrokerResult.Fail($"agent job {jobs[i].Capability} failed: {results[i].Error}");
+            var partialFailure = FailureFromResults(jobs,
+                results.Select(r => (r.Ok, r.ResultJson, r.Error)).ToList(), child.Id);
+            if (partialFailure is not null)
+                return partialFailure;
             if (!file.Ok)
                 return BrokerResult.Fail(file.Error ?? "agent reported failure without details");
             if (results.Count != jobs.Count)

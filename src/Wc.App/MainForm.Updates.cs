@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json;
 using Wc.Core.Elevation;
+using Wc.Core.Systems;
 using Wc.Core.Updates;
 
 namespace Wc.App;
@@ -412,6 +413,8 @@ public sealed partial class MainForm
             _exclude.Visible = _bulk.Visible = _clear.Visible = _checklist.Visible = _install.Visible = false;
             _receipt.Text = string.Join(Environment.NewLine, report.Lines.Select((row, index) => $"{index + 1}. {row}"));
             _receipt.Visible = true;
+            foreach (var row in report.Lines)
+                UpdateHistoryService.Record(_drivers ? "Windows Update" : "WinGet", row.Title, row.Installed, row.Detail);
             var installedCount = report.Lines.Count(x => x.Installed);
             var manualWindowsUpdateOnly = _drivers
                 && installedCount < report.Lines.Length

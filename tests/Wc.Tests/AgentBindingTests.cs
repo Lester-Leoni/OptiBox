@@ -183,10 +183,12 @@ public sealed class AgentBindingTests : IDisposable
             Directory.CreateDirectory(dir);
             try
             {
+                // Deterministic read-only follow-up job (not live ipconfig /flushdns, whose
+                // exit code depends on privileges and must honestly fail the batch if non-zero).
                 var bytes = System.Text.Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new[]
                 {
                     new { Cap = "CreateRestorePoint", Payload = "{}" },
-                    new { Cap = "FlushDns", Payload = "{}" },
+                    new { Cap = "CleanAnalyze", Payload = JsonSerializer.Serialize(new BrokerJobs.CleanAnalyzePayload(["clean.test.no-such-rule"])) },
                 }));
                 File.WriteAllBytes(Path.Combine(dir, "jobs.json"), bytes);
                 var code = AgentHost.Run(["--session", dir, BrokerIntegrity.JobsHashArg,
@@ -541,6 +543,23 @@ public sealed class AgentBindingTests : IDisposable
                 ("DeleteRestorePoint", "{}"),
                 ("CleanExecute", JsonSerializer.Serialize(new BrokerJobs.CleanExecutePayload([], "Permanent"))),
             }));
+        // AUD-04: a permanent clean with a known plan size gets a realistic per-file budget
+        // (100 files/s floor, capped at 1 hour) on top of the helper budget.
+        Assert.Equal(baseDeadline + TimeSpan.FromSeconds(AgentHost.HelperBudgetSeconds) + TimeSpan.FromSeconds(100),
+            AgentHost.ComputeBatchDeadline(baseDeadline, new (string, string?)[]
+            {
+                ("CleanExecute", JsonSerializer.Serialize(new BrokerJobs.CleanExecutePayload(
+                    [], "Permanent", ExpectedItemCount: 10_000))),
+            }));
+
+        // AUD-04: each additional AppX package adds up to 10 minutes (remove + deprovision).
+        Assert.Equal(baseDeadline + TimeSpan.FromSeconds(AgentHost.HelperBudgetSeconds) + TimeSpan.FromMinutes(40),
+            AgentHost.ComputeBatchDeadline(baseDeadline, new (string, string?)[]
+            {
+                ("RemoveBloatware", JsonSerializer.Serialize(new BrokerJobs.RemoveBloatwarePayload(
+                    [], ["A", "B", "C", "D", "E"], false))),
+            }));
+
         // the recycle-mode clean is not helper-bound: no growth
         Assert.Equal(baseDeadline, AgentHost.ComputeBatchDeadline(baseDeadline, new (string, string?)[]
         {

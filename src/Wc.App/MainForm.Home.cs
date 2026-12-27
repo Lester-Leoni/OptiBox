@@ -36,7 +36,8 @@ public sealed partial class MainForm
         SetModeCaptions(_currentMode, _modeToggle, advanced);
         foreach (var entry in _navEntries)
         {
-            entry.Button.Visible = IsNavPageVisible(entry.Page == _pageHome, entry.Page == _pageSettings, advanced);
+            entry.Button.Visible = IsNavPageVisible(entry.Page == _pageHome, entry.Page == _pageSettings, advanced)
+                || (!advanced && (entry.Page == _pageApps || entry.Page == _pageStartup || entry.Page == _pageSystemCenter));
         }
 
         _advancedMaintenanceButton.Visible = advanced;
@@ -504,7 +505,8 @@ public sealed partial class MainForm
         }
         if (session.HasValue)
         {
-            var revert = JsonSerializer.Deserialize<BrokerJobs.RevertResultDto>(result.ResultJson!)!;
+            var revert = BrokerResponse.Parse<BrokerJobs.RevertResultDto>(result.ResultJson);
+            if (revert is null) { SetHomeResult(Loc.Tr("[ОШИБКА] ответ агента не разобран.")); return; }
             var restored = result.Ok && revert.Items.Length > 0 && revert.Items.All(i => i.Outcome is "Restored" or "AlreadyRestored");
             if (restored) _settings.PrivacyProfileSession = null;
             SetHomeResult(restored ? Loc.Tr("Настройки диагностики восстановлены.")
@@ -512,7 +514,8 @@ public sealed partial class MainForm
         }
         else
         {
-            var applied = JsonSerializer.Deserialize<BrokerJobs.ApplyBatchResultDto>(result.ResultJson!)!;
+            var applied = BrokerResponse.Parse<BrokerJobs.ApplyBatchResultDto>(result.ResultJson);
+            if (applied is null) { SetHomeResult(Loc.Tr("[ОШИБКА] ответ агента не разобран.")); return; }
             if (applied.SessionId != Guid.Empty && applied.Entries.Any(entry => entry.Applied > 0))
                 _settings.PrivacyProfileSession = applied.SessionId;
             SetHomeResult(applied.Entries.Length == 1 && applied.Entries.All(e => e.Failed + e.Refused + e.NotApplicable == 0)

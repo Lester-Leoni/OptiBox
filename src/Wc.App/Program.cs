@@ -33,8 +33,28 @@ internal static class CrashLog
 internal static class Program
 {
     public static string CrashLogPath => CrashLog.FilePath;
+    internal static string? LaunchTargetPath { get; set; }
 
     public static void Trace(string msg) => CrashLog.Write("ui: " + msg);
+
+    /// <summary>Optional positional file/folder argument from Explorer context-menu verbs.
+    /// Flags and their values are never interpreted as paths.</summary>
+    internal static string? ExtractLaunchTarget(string[] args)
+    {
+        for (var i = 0; i < args.Length; i++)
+        {
+            var a = args[i];
+            if (string.Equals(a, "--lang", StringComparison.OrdinalIgnoreCase)) { i++; continue; }
+            if (a.StartsWith('-')) continue;
+            try
+            {
+                if (Directory.Exists(a)) return Path.GetFullPath(a);
+                if (File.Exists(a)) return Path.GetFullPath(a);
+            }
+            catch { /* invalid path */ }
+        }
+        return null;
+    }
 
     // Local\ = per logon session: two Windows sessions may each run their own copy, but
     // two instances in one session would race on the journal index and the restore points.
@@ -52,6 +72,21 @@ internal static class Program
         // so every message - including the ones the elevated side writes into results -
         // comes out in the same language. --lang en is a per-run override for testing.
         ApplyLanguage(args);
+
+        // Isolated WUA COM worker spawned by an elevated agent (never by the user directly).
+        if (args.Length > 0 && string.Equals(args[0], Wc.Core.Systems.OsUpdateWorker.Switch, StringComparison.Ordinal))
+        {
+            var workerCode = 3;
+            var workerThread = new Thread(() => workerCode = Wc.Core.Systems.OsUpdateWorker.WorkerMain(args));
+            workerThread.SetApartmentState(ApartmentState.MTA);
+            workerThread.Start();
+            workerThread.Join();
+            return workerCode;
+        }
+
+        // W5: headless CLI (status/scan/clean/maintenance/updates/drivers/config) - no WinForms,
+        // no single-instance mutex, before the agent check because "--agent" is a separate mode.
+        if (Cli.CliRunner.IsInvocation(args)) return Cli.CliRunner.Run(args);
 
         // One file on the USB stick: the same exe, started elevated with --agent, is the
         // broker's helper. Decided before ANY WinForms initialisation; the agent work
@@ -75,6 +110,7 @@ internal static class Program
         Application.ThreadException += (_, e) => ReportCrash("UI THREAD EXCEPTION", e.Exception);
         AppDomain.CurrentDomain.UnhandledException += (_, e) => CrashLog.Write("UNHANDLED: " + e.ExceptionObject);
         ApplicationConfiguration.Initialize();
+        LaunchTargetPath = ExtractLaunchTarget(args);
         Trace("starting " + AppInfo.Title);
         // The autostart argument requests the tray; MainForm additionally requires opt-in.
         var startHidden = args.Any(a => string.Equals(a, AutoStart.TrayArgument, StringComparison.OrdinalIgnoreCase));

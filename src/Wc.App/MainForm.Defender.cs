@@ -89,7 +89,7 @@ public sealed partial class MainForm
                         status.Text = Loc.Tr("Не удалось подтвердить изменение защиты.") + " " + DefenderStatusText(verified);
                         return;
                     }
-                    var response = JsonSerializer.Deserialize<DefenderSwitchResult>(result.ResultJson);
+                    var response = BrokerResponse.ParseValue<DefenderSwitchResult>(result.ResultJson);
                     if (response == DefenderSwitchResult.OpenWindowsSecurity && page.Visible && _settings.AdvancedMode)
                     {
                         if (OpenSettings()) status.Text = Loc.Tr("Windows не подтвердила переключение. Открыта страница настроек защиты.") + " " + DefenderStatusText(verified);

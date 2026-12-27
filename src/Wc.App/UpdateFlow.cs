@@ -33,10 +33,7 @@ internal static class UpdateFlow
     {
         DriverReceipt? receipt = null;
         if (broker?.ResultJson is { } json && (broker.Ok || broker.Cancelled))
-        {
-            try { receipt = JsonSerializer.Deserialize<DriverReceipt>(json); }
-            catch (JsonException) { /* Missing or malformed receipt is not a success. */ }
-        }
+            receipt = BrokerResponse.Parse<DriverReceipt>(json); // missing/malformed receipt is not a success
         var expected = selected.Select(d => d.Selection).ToHashSet();
         if (receipt?.Outcomes is not { } items || items.Length != selected.Length
             || items.Any(x => x is null || !expected.Contains(x.Selection) || string.IsNullOrWhiteSpace(x.Detail)

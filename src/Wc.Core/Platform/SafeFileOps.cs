@@ -14,6 +14,8 @@ public static class SafeFileOps
 {
     private const uint GenericWrite = 0x40000000;
     private const uint GenericRead = 0x80000000;
+    private const uint DeleteAccess = 0x00010000;
+    private const uint FileGenericWrite = GenericWrite | DeleteAccess | FileReadAttributes | Synchronize;
     private const uint FileReadAttributes = 0x0080;
     private const uint Synchronize = 0x00100000;
     private const uint ShareNone = 0;
@@ -24,7 +26,23 @@ public static class SafeFileOps
     private const uint FlagOpenReparsePoint = 0x00200000;
     private const uint FlagOpenNoRecall = 0x00100000;
     private const uint FlagSequentialScan = 0x08000000;
+    private const uint FlagWriteThrough = 0x80000000;
     internal const FileAttributes RemoteContentAttributes = FileAttributes.Offline | (FileAttributes)0x00440000;
+
+    /// <summary>Metadata-only open (ShareAll) verifying regular non-reparse file with a single link.</summary>
+    public static bool IsSingleLinkFile(string path)
+    {
+        try
+        {
+            using var handle = CreateFileW(path, FileReadAttributes | Synchronize, ShareAll, IntPtr.Zero,
+                OpenExisting, FlagOpenReparsePoint, IntPtr.Zero);
+            if (handle.IsInvalid || !GetFileInformationByHandle(handle, out var info)) return false;
+            var attrs = (FileAttributes)info.dwFileAttributes;
+            return !attrs.HasFlag(FileAttributes.ReparsePoint) && !attrs.HasFlag(FileAttributes.Directory)
+                && info.nNumberOfLinks == 1;
+        }
+        catch { return false; }
+    }
 
     public static bool IsReparsePoint(string path)
     {
@@ -97,7 +115,9 @@ public static class SafeFileOps
             using (var fs = new FileStream(handle, FileAccess.Write, bufferSize: 4096, isAsync: false))
             {
                 fs.Write(bytes, 0, bytes.Length);
-                fs.Flush();
+                // journal-first durability: the bytes must reach the disk before the rename and
+                // before any OS mutation that relies on this record for rollback.
+                fs.Flush(flushToDisk: true);
             }
 
             // Re-verify directory and target immediately before atomic rename/replace.
@@ -122,7 +142,8 @@ public static class SafeFileOps
     /// Appends a line safely to a log file, refusing reparse points and hardlinks (nNumberOfLinks > 1),
     /// with size-based rotation.
     /// </summary>
-    public static void AppendLineRotated(string path, string line, long maxBytes = 2_000_000, int keepRotated = 3)
+    public static void AppendLineRotated(string path, string line, long maxBytes = 2_000_000, int keepRotated = 3,
+        bool flushToDisk = false)
     {
         var full = Path.GetFullPath(path);
         var dir = Path.GetDirectoryName(full);
@@ -156,26 +177,27 @@ public static class SafeFileOps
             }
         }
 
-        AppendLineNoFollowCore(full, line);
+        AppendLineNoFollowCore(full, line, flushToDisk);
     }
 
     /// <summary>
     /// Appends a single UTF-8 line without rotation, refusing reparse points and hardlinks
     /// (nNumberOfLinks > 1). Use for append-only integrity files such as journal.index.
     /// </summary>
-    public static void AppendLineNoFollow(string path, string line)
+    public static void AppendLineNoFollow(string path, string line, bool flushToDisk = false)
     {
         var full = Path.GetFullPath(path);
         var dir = Path.GetDirectoryName(full);
         if (!string.IsNullOrEmpty(dir)) EnsureSafeDirectory(dir);
-        AppendLineNoFollowCore(full, line);
+        AppendLineNoFollowCore(full, line, flushToDisk);
     }
 
-    private static void AppendLineNoFollowCore(string full, string line)
+    private static void AppendLineNoFollowCore(string full, string line, bool flushToDisk)
     {
         var bytes = Encoding.UTF8.GetBytes(line + Environment.NewLine);
+        var durableFlags = flushToDisk ? FlagWriteThrough : 0;
         var create = CreateFileW(full, GenericWrite | FileReadAttributes | Synchronize, ShareAll, IntPtr.Zero,
-            CreateNew, FileAttributeNormal | FlagOpenReparsePoint, IntPtr.Zero);
+            CreateNew, FileAttributeNormal | FlagOpenReparsePoint | durableFlags, IntPtr.Zero);
         if (!create.IsInvalid)
         {
             using (create)
@@ -183,7 +205,7 @@ public static class SafeFileOps
                 VerifyHandleSafe(create, full);
                 using var fsNew = new FileStream(create, FileAccess.Write);
                 fsNew.Write(bytes, 0, bytes.Length);
-                fsNew.Flush();
+                fsNew.Flush(flushToDisk);
             }
             return;
         }
@@ -193,13 +215,13 @@ public static class SafeFileOps
             throw new IOException($"Cannot create file for append: {full}", createErr);
 
         using var h = CreateFileW(full, FileAppendData | FileReadAttributes | Synchronize, ShareAll, IntPtr.Zero,
-            OpenExisting, FlagOpenReparsePoint, IntPtr.Zero);
+            OpenExisting, FlagOpenReparsePoint | durableFlags, IntPtr.Zero);
         if (h.IsInvalid)
             throw new IOException($"Cannot open file for append: {full}", Marshal.GetLastWin32Error());
         VerifyHandleSafe(h, full);
         using var fs = new FileStream(h, FileAccess.Write);
         fs.Write(bytes, 0, bytes.Length);
-        fs.Flush();
+        fs.Flush(flushToDisk);
     }
 
     private const uint FileAppendData = 0x0004;
@@ -209,7 +231,7 @@ public static class SafeFileOps
     private static SafeFileHandle CreateNewNoFollow(string tmpPath)
     {
         var h = CreateFileW(tmpPath, GenericWrite | Synchronize, ShareNone, IntPtr.Zero,
-            CreateNew, FileAttributeNormal | FlagOpenReparsePoint, IntPtr.Zero);
+            CreateNew, FileAttributeNormal | FlagOpenReparsePoint | FlagWriteThrough, IntPtr.Zero);
         if (h.IsInvalid)
         {
             var err = Marshal.GetLastWin32Error();
@@ -240,6 +262,42 @@ public static class SafeFileOps
             throw new UnauthorizedAccessException($"Refusing reparse point or directory at '{expectedPath}'");
         if (info.nNumberOfLinks > 1)
             throw new UnauthorizedAccessException($"Refusing multi-link hardlink target at '{expectedPath}' (links={info.nNumberOfLinks})");
+    }
+
+    /// <summary>Opens an existing regular file for exclusive, non-following write. The returned
+    /// handle is pinned (FileShare.None) and verified for links/reparse/final path by the caller's
+    /// policy before any byte is written; use <see cref="TryDeleteByHandle"/> to remove it safely.</summary>
+    public static SafeFileHandle OpenWriteNoFollowPinned(string path)
+    {
+        var full = Path.GetFullPath(path);
+        var handle = CreateFileW(full, FileGenericWrite, ShareNone, IntPtr.Zero, OpenExisting,
+            FileAttributeNormal | FlagOpenReparsePoint | FlagWriteThrough, IntPtr.Zero);
+        try
+        {
+            if (handle.IsInvalid)
+                throw new IOException($"Cannot open file for pinned write '{full}' (Win32 {Marshal.GetLastWin32Error()})");
+            VerifyHandleSafe(handle, full);
+            var final = FinalPathOf(handle)
+                ?? throw new UnauthorizedAccessException($"Cannot verify final path for '{full}'");
+            if (!string.Equals(final, ExpectedFinalPath(full), StringComparison.OrdinalIgnoreCase))
+                throw new UnauthorizedAccessException($"Final path mismatch for '{full}': '{final}'");
+            return handle;
+        }
+        catch
+        {
+            handle.Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>Marks an already-verified open handle for deletion on close (POSIX semantics when
+    /// supported, classic disposition fallback). No path re-resolution takes place.</summary>
+    public static bool TryDeleteByHandle(SafeFileHandle handle)
+    {
+        var flags = 0x1u | 0x2u; // FILE_DISPOSITION_FLAG_DELETE | POSIX_SEMANTICS
+        if (SetFileInformationByHandle(handle, 21, ref flags, sizeof(uint))) return true;
+        uint classic = 1;
+        return SetFileInformationByHandle(handle, 4, ref classic, 1);
     }
 
     internal static FileStream OpenLocalRead(string path)
@@ -328,6 +386,11 @@ public static class SafeFileOps
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetFileInformationByHandle(SafeFileHandle hFile,
         out BY_HANDLE_FILE_INFORMATION lpFileInformation);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetFileInformationByHandle(SafeFileHandle hFile,
+        int fileInformationClass, ref uint lpFileInformation, uint dwBufferSize);
 
     [StructLayout(LayoutKind.Sequential)]
     private struct BY_HANDLE_FILE_INFORMATION

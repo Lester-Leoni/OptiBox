@@ -118,15 +118,20 @@ public sealed class RevertJournal : IJournalSink
             Platform.SafeFileOps.EnsureSafeDirectory(indexDir);
             var line = JsonSerializer.Serialize(new IndexEntry(sessionId.ToString("N"),
                 startedUtc.ToString("O"), _dir));
-            Platform.SafeFileOps.AppendLineNoFollow(_indexPath, line);
+            Platform.SafeFileOps.AppendLineNoFollow(_indexPath, line, flushToDisk: true);
             // item 3: in production the index carries the same admin-only DACL as the key,
             // on creation AND on every write (an earlier unhardened file is re-asserted in
             // place). Test providers skip the DACL so the logic stays verifiable on plain files.
             if (_mac.IsProduction) JournalMac.HardenAcl(_indexPath);
         }
-        catch
+        catch (Exception ex)
         {
-            // best effort: a missing index only weakens the Н-3 gap detection, never integrity
+            // Н-3: in production the index is the trusted order/gap record. If it cannot be
+            // appended, fail closed BEFORE the caller starts mutating - a silent failure would
+            // make "revert last" refuse later with no warning at apply time.
+            if (_mac.IsProduction)
+                throw new InvalidOperationException(Loc.Tr("индекс журнала не записан — изменения не начаты"), ex);
+            // display/legacy contexts keep no trusted index: best effort only
         }
     }
 
@@ -301,8 +306,15 @@ public sealed class RevertJournal : IJournalSink
     }
 
     /// <summary>Updates one entry's status in a stored (possibly closed) session.</summary>
-    public void SetStatus(Guid sessionId, Guid entryId, string status)
+    public void SetStatus(Guid sessionId, Guid entryId, string status) =>
+        SetStatuses(sessionId, [(entryId, status)]);
+
+    /// <summary>Applies many status updates in ONE strict read + ONE durable write of the
+    /// session (avoids O(N²) full-session rewrites and fsyncs after a long revert).</summary>
+    public void SetStatuses(Guid sessionId, IEnumerable<(Guid EntryId, string Status)> updates)
     {
+        var list = updates.ToList();
+        if (list.Count == 0) return;
         var path = Path.Combine(_dir, $"session-{sessionId:N}.wcj");
         if (!File.Exists(path)) throw new InvalidOperationException($"Journal session file not found: {sessionId}");
         if (Platform.SafeFileOps.IsReparsePoint(path))
@@ -316,9 +328,12 @@ public sealed class RevertJournal : IJournalSink
         }
         if (!TryLoadCore(bytes, strict: true, out var session, out var reason) || session.SessionId != sessionId)
             throw new InvalidOperationException($"Journal session is not trusted ({reason ?? "session id mismatch"}): {sessionId}");
-        var entry = session.Entries.FirstOrDefault(e => e.Id == entryId)
-                    ?? throw new InvalidOperationException($"Journal entry not found: {entryId}");
-        entry.Status = status;
+        foreach (var (entryId, status) in list)
+        {
+            var entry = session.Entries.FirstOrDefault(e => e.Id == entryId)
+                        ?? throw new InvalidOperationException($"Journal entry not found: {entryId}");
+            entry.Status = status;
+        }
         Persist(session);
     }
 
@@ -432,12 +447,15 @@ public sealed class RevertJournal : IJournalSink
         }
     }
 
-    /// <summary>Keeps only the newest <paramref name="keep"/> session files (Kudu pruning rule).</summary>
+    /// <summary>Keeps only the newest <paramref name="keep"/> session files (Kudu pruning rule).
+    /// In production only STRICT-verified sessions participate: an unsigned or unreadable file
+    /// planted in the user-writable journal folder must never evict trusted sessions or cause
+    /// their trusted-index entries to be dropped (Н-3/H-4).</summary>
     public void Prune(int keep = MaxSessions)
     {
         // Order by the session's own start time: a revert rewrites an old session file
         // (status update), so the file write time says nothing about its age.
-        var pruned = ListSessions().Skip(keep).ToList();
+        var pruned = ReadListing(strict: true, out _).Sessions.Skip(keep).ToList();
         foreach (var s in pruned)
         {
             var path = Path.Combine(_dir, $"session-{s.SessionId:N}.wcj");

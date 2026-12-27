@@ -358,7 +358,7 @@ public sealed class Wave2AuditTests : IDisposable
     public void WcCapabilityPolicy_ClassifiesAllCapabilities_AndBlocksAllMutationsWhenJournalTampered()
     {
         var all = Enum.GetValues<WcCapability>();
-        Assert.Equal(27, all.Length);
+        Assert.Equal(45, all.Length);
         foreach (var cap in all)
         {
             Assert.True(WcCapabilityPolicy.Categories.ContainsKey(cap), $"{cap} missing from WcCapabilityPolicy.Categories");

@@ -1,0 +1,24 @@
+{
+  "$schemaVersion": 1,
+  "category": "install",
+  "entries": [
+    { "id": "install.browser.firefox", "wingetId": "Mozilla.Firefox", "title": "Mozilla Firefox", "group": "Браузеры", "note": "Открытый браузер" },
+    { "id": "install.browser.chrome", "wingetId": "Google.Chrome", "title": "Google Chrome", "group": "Браузеры", "note": "Браузер Google" },
+    { "id": "install.archive.7zip", "wingetId": "7zip.7zip", "title": "7-Zip", "group": "Утилиты", "note": "Архиватор" },
+    { "id": "install.editor.notepadpp", "wingetId": "Notepad++.Notepad++", "title": "Notepad++", "group": "Утилиты", "note": "Текстовый редактор" },
+    { "id": "install.media.vlc", "wingetId": "VideoLAN.VLC", "title": "VLC media player", "group": "Медиа", "note": "Медиаплеер" },
+    { "id": "install.dev.git", "wingetId": "Git.Git", "title": "Git for Windows", "group": "Разработка", "note": "Система контроля версий" },
+    { "id": "install.dev.vscode", "wingetId": "Microsoft.VisualStudioCode", "title": "Visual Studio Code", "group": "Разработка", "note": "Редактор кода" },
+    { "id": "install.dev.python", "wingetId": "Python.Python.3.12", "title": "Python 3.12", "group": "Разработка", "note": "Интерпретатор Python" },
+    { "id": "install.dev.nodejs", "wingetId": "OpenJS.NodeJS.LTS", "title": "Node.js LTS", "group": "Разработка", "note": "Среда выполнения JavaScript" },
+    { "id": "install.power.powershell", "wingetId": "Microsoft.PowerShell", "title": "PowerShell 7", "group": "Утилиты", "note": "Современная оболочка PowerShell" },
+    { "id": "install.utility.powertoys", "wingetId": "Microsoft.PowerToys", "title": "Microsoft PowerToys", "group": "Утилиты", "note": "Набор утилит Windows" },
+    { "id": "install.games.steam", "wingetId": "Valve.Steam", "title": "Steam", "group": "Игры", "note": "Игровой клиент" },
+    { "id": "install.media.spotify", "wingetId": "Spotify.Spotify", "title": "Spotify", "group": "Медиа", "note": "Музыкальный стриминг" },
+    { "id": "install.messenger.telegram", "wingetId": "Telegram.TelegramDesktop", "title": "Telegram Desktop", "group": "Общение", "note": "Мессенджер" },
+    { "id": "install.office.libreoffice", "wingetId": "TheDocumentFoundation.LibreOffice", "title": "LibreOffice", "group": "Офис", "note": "Офисный пакет" },
+    { "id": "install.security.bitwarden", "wingetId": "Bitwarden.Bitwarden", "title": "Bitwarden", "group": "Безопасность", "note": "Менеджер паролей" },
+    { "id": "install.utility.rufus", "wingetId": "Rufus.Rufus", "title": "Rufus", "group": "Утилиты", "note": "Запись загрузочных USB" },
+    { "id": "install.network.wireguard", "wingetId": "WireGuard.WireGuard", "title": "WireGuard", "group": "Безопасность", "note": "VPN" }
+  ]
+}

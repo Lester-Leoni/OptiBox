@@ -87,6 +87,14 @@ public sealed partial class MainForm : Form
 
     private readonly NotifyIcon _tray = new();
     private readonly ToolStripMenuItem _trayAutoStart = new();
+    private readonly ToolStripMenuItem _trayWidget = new();
+    private SystemLoadWidget? _widget;
+    private readonly CheckBox _chkWidget = UiTheme.StyleCheck(new WcCheckBox());
+    private readonly ComboBox _cmbWidgetMode = new WcComboBox();
+    private readonly ComboBox _cmbWidgetOpacity = new WcComboBox();
+    private readonly ComboBox _cmbWidgetHotkey = new WcComboBox();
+    private readonly CheckBox _chkWidgetTopMost = UiTheme.StyleCheck(new WcCheckBox());
+    private readonly CheckBox _chkWidgetFullscreen = UiTheme.StyleCheck(new WcCheckBox());
     private readonly CheckBox _chkTray = UiTheme.StyleCheck(new WcCheckBox());
     private readonly CheckBox _chkAutoStart = UiTheme.StyleCheck(new WcCheckBox());
     private readonly ComboBox _cmbReminder = new WcComboBox();
@@ -99,7 +107,7 @@ public sealed partial class MainForm : Form
     private int _journalLoadSeq;
 
     private Panel? _pageDashboard, _pageMaintenance, _pagePrivacy, _pageClean, _pageApps, _pageStartup,
-        _pageJournal, _pageSettings, _pageDiag, _pageRestore;
+        _pageJournal, _pageSettings, _pageDiag, _pageRestore, _pageSystemCenter;
     private readonly Dictionary<string, UiStatusCard> _cards = new();
     private readonly List<(WcNavButton Button, Panel Page, Action? OnEnter)> _navEntries = [];
 
@@ -148,12 +156,22 @@ public sealed partial class MainForm : Form
             HideToTray();
             ShowReminderBalloonIfDue();
         }
+        StartBackgroundChecks();
+        if (_settings.Widget.Enabled && _settings.FeatureFlags.EnableWidget) ShowWidget();
     }
 
     protected override void OnFormClosed(FormClosedEventArgs e)
     {
         _progressTimer.Stop();
         _progressTimer.Dispose();
+        _backgroundTimer?.Stop();
+        _backgroundTimer?.Dispose();
+        if (_widget is not null)
+        {
+            _widget.Close();
+            _widget.Dispose();
+            _widget = null;
+        }
         _tray.Visible = false;
         _tray.ContextMenuStrip?.Dispose();
         _tray.Dispose();
@@ -166,7 +184,9 @@ public sealed partial class MainForm : Form
         _agentPath = Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "OptiBox.exe");
         _privacyEntries = CatalogStore.Applicable(CatalogStore.LoadEmbedded(EmbeddedCatalog.Privacy))
             .Where(e => !Wc.Core.Status.DefenderControl.IsLegacyEntry(e.Id)).ToList();
-        _cleanRules = CleanRuleStore.LoadEmbedded().Entries;
+        // W8: user-imported cleaner rules live next to the embedded catalog; they are always
+        // risk=high/defaultSelected=false and re-validated by the agent on every request.
+        _cleanRules = CleanRuleStore.LoadEmbedded().Entries.Concat(UserCleanerStore.LoadRules()).ToList();
         _appEntries = CatalogStore.Applicable(CatalogStore.LoadEmbedded(EmbeddedCatalog.Apps));
         _engine = new ApplyEngine();
         _settings = SettingsStore.Load();
@@ -372,6 +392,7 @@ public sealed partial class MainForm : Form
         _pageRestore = BuildRestorePage();
         _pageDiag = BuildDiagnosticsPage();
         _pageTools = BuildToolsPage();
+        _pageSystemCenter = BuildSystemCenterPage();
         _pageMaintenance = BuildMaintenancePage();
         _pageDashboard = BuildDashboardPage();
         _pageHome = BuildSimpleHome();
@@ -380,10 +401,16 @@ public sealed partial class MainForm : Form
         foreach (var p in new[]
         {
             _pageDashboard, _pageMaintenance, _pagePrivacy, _pageCustomize, _pageClean,
-            _pageApps, _pageStartup, _pageJournal, _pageRestore, _pageDiag, _pageTools, _pageSettings, _pageHome, _pageUpdates,
+            _pageApps, _pageStartup, _pageJournal, _pageRestore, _pageDiag, _pageTools, _pageSystemCenter!,
+            _pageSettings, _pageHome, _pageUpdates,
         })
         {
             _pages.Controls.Add(p);
+        }
+        if (!string.IsNullOrWhiteSpace(Program.LaunchTargetPath))
+        {
+            Program.Trace("context-menu target: " + Program.LaunchTargetPath);
+            AppendLog(_log, Loc.Tr("Цель, переданная из контекстного меню: ") + Program.LaunchTargetPath);
         }
 
         AddSectionButton(navStack, Loc.Tr("Обслуживание"), WcIconKind.Maintenance, _pageHome, ReturnFromSimpleCleanup);
@@ -398,6 +425,7 @@ public sealed partial class MainForm : Form
         AddSectionButton(navStack, Loc.Tr("Журнал"), WcIconKind.Journal, _pageJournal!, RefreshJournalListAsync);
         AddSectionButton(navStack, Loc.Tr("Восстановление"), WcIconKind.Restore, _pageRestore!, null);
         AddSectionButton(navStack, Loc.Tr("Сеть и утилиты"), WcIconKind.NetworkDns, _pageTools!, RefreshToolsPage);
+        AddSectionButton(navStack, Loc.Tr("Центр Windows"), WcIconKind.Diagnostics, _pageSystemCenter!, RefreshSystemCenter);
         AddSectionButton(navStack, Loc.Tr("Диагностика"), WcIconKind.Diagnostics, _pageDiag!, RefreshDiagnostics);
         AddSectionButton(navStack, Loc.Tr("Настройки"), WcIconKind.Settings, _pageSettings!, RefreshSettingsList);
         AddReinstallProfile(navStack);
@@ -590,6 +618,10 @@ public sealed partial class MainForm : Form
         var menu = new ContextMenuStrip();
         menu.Items.Add(Loc.Tr("Открыть OptiBox"), null, (_, _) => ShowFromTray());
         menu.Items.Add(Loc.Tr("Обслуживание и очистка"), null, (_, _) => { ShowFromTray(); NavigateTo(MaintenanceLandingPage); });
+        _trayWidget.Text = Loc.Tr("Виджет нагрузки (OptiBox Pulse)");
+        _trayWidget.CheckOnClick = true;
+        _trayWidget.Click += (_, _) => SetWidgetEnabled(_trayWidget.Checked);
+        menu.Items.Add(_trayWidget);
         menu.Items.Add(new ToolStripSeparator());
         _trayAutoStart.Text = Loc.Tr("Запускать с Windows");
         _trayAutoStart.CheckOnClick = true;
@@ -601,6 +633,7 @@ public sealed partial class MainForm : Form
         {
             _trayAutoStart.Checked = AutoStart.IsEnabled(_agentPath);
             _chkAutoStart.Checked = _trayAutoStart.Checked;
+            _trayWidget.Checked = _widget is { Visible: true };
         };
         _tray.ContextMenuStrip = menu;
         _tray.DoubleClick += (_, _) => ShowFromTray();
@@ -1371,14 +1404,15 @@ public sealed partial class MainForm : Form
         if (!result.Ok)
         {
             Log(Loc.Tr($"   [ОТКАЗ] {result.Error}"));
-            if (result.Cancelled && result.ResultJson is not null)
-            {
-                var partial = JsonSerializer.Deserialize<BrokerJobs.ApplyBatchResultDto>(result.ResultJson)!;
-                Log(Loc.Tr($"   остановлено по ОТМЕНЕ: применено записей {partial.Entries.Length} из {selected.Count} — они уже в журнале и откатываются «ОТКАТОМ»."));
-            }
+            var partial = BrokerResponse.Parse<BrokerJobs.ApplyBatchResultDto>(result.ResultJson);
+            if (partial is not null)
+                Log(result.Cancelled
+                    ? Loc.Tr($"   остановлено по ОТМЕНЕ: применено записей {partial.Entries.Length} из {selected.Count} — они уже в журнале и откатываются «ОТКАТОМ».")
+                    : Loc.Tr($"   выполнено частично: записей {partial.Entries.Length} из {selected.Count} — они уже в журнале и откатываются «ОТКАТОМ»."));
             return;
         }
-        var batch = JsonSerializer.Deserialize<BrokerJobs.ApplyBatchResultDto>(result.ResultJson!)!;
+        var batch = BrokerResponse.Parse<BrokerJobs.ApplyBatchResultDto>(result.ResultJson);
+        if (batch is null) { Log(Loc.Tr("[ОШИБКА] ответ агента не разобран.")); return; }
         Log(Loc.Tr($"   точка восстановления: {batch.RestorePointNote}; бэкап ключей: {batch.BackupFolder ?? "—"}"));
         if (!string.IsNullOrEmpty(batch.JournalNote)) Log(Loc.Tr($"   [ВНИМАНИЕ] журнал: {batch.JournalNote}"));
         foreach (var dto in batch.Entries)
@@ -1410,7 +1444,8 @@ public sealed partial class MainForm : Form
             : RunBroker(new BrokerJobRunner.JobRequest(WcCapability.RevertSession,
                 JsonSerializer.Serialize(new BrokerJobs.RevertSessionPayload(sessionId.Value))));
         if (!result.Ok) { log(Loc.Tr($"[ОТКАЗ] {result.Error}")); return; }
-        var dto = JsonSerializer.Deserialize<BrokerJobs.RevertResultDto>(result.ResultJson!)!;
+        var dto = BrokerResponse.Parse<BrokerJobs.RevertResultDto>(result.ResultJson);
+        if (dto is null) { log(Loc.Tr("[ОШИБКА] ответ агента не разобран.")); return; }
         foreach (var i in dto.Items)
             log($"   [{i.Outcome}] {i.Target} — {i.Detail}");
         var restored = dto.Items.Count(i => i.Outcome is "Restored" or "AlreadyRestored");
@@ -1655,7 +1690,8 @@ public sealed partial class MainForm : Form
         Log2(Loc.Tr($"Сканирование {ruleIds.Length} правил через брокер..."));
         if (exclusions.Length > 0)
             Log2(Loc.Tr($"Исключения из настроек (не будут найдены и не будут удалены): {exclusions.Length}."));
-        var payload = JsonSerializer.Serialize(new BrokerJobs.CleanAnalyzePayload(ruleIds, exclusions));
+        var customRules = OnUi(() => CustomCleanRulesFor(ruleIds));
+        var payload = JsonSerializer.Serialize(new BrokerJobs.CleanAnalyzePayload(ruleIds, exclusions, customRules));
         var result = RunBroker(new BrokerJobRunner.JobRequest(WcCapability.CleanAnalyze, payload));
         if (!result.Ok)
         {
@@ -1667,7 +1703,8 @@ public sealed partial class MainForm : Form
                 return;
             }
         }
-        var dto = JsonSerializer.Deserialize<BrokerJobs.CleanAnalyzeResultDto>(result.ResultJson!)!;
+        var dto = BrokerResponse.Parse<BrokerJobs.CleanAnalyzeResultDto>(result.ResultJson);
+        if (dto is null) { Log2(Loc.Tr("[ОШИБКА] ответ агента не разобран.")); return; }
         _cleanScanSessionId = result.Ok && !dto.Cancelled ? dto.SessionId : null;
         _cleanScanRules = ruleIds;
         _cleanScanExclusions = exclusions;
@@ -1715,7 +1752,7 @@ public sealed partial class MainForm : Form
             if (preview.ShowDialog(this) != DialogResult.OK) return;
             if (elevated.Length > 0 && !ConfirmHomeAction(FormatElevatedRiskCleanWarning(elevated, permanent: true)))
                 return;
-            StartConfirmedOperation(() => CleanExecute(ruleIds, exclusions, session, permanent: true));
+            StartConfirmedOperation(() => CleanExecute(ruleIds, exclusions, session, permanent: true, plan.ItemCount));
             return;
         }
         var confirmText = elevated.Length > 0
@@ -1724,10 +1761,10 @@ public sealed partial class MainForm : Form
               + FormatElevatedRiskCleanWarning(elevated, permanent: false)
             : Loc.Tr($"Переместить в корзину все {plan.ItemCount:N0} файлов из проверенного плана?");
         ConfirmThenRun(confirmText,
-            () => CleanExecute(ruleIds, exclusions, session, permanent: false));
+            () => CleanExecute(ruleIds, exclusions, session, permanent: false, plan.ItemCount));
     }
 
-    private void CleanExecute(string[] ruleIds, string[] exclusions, Guid session, bool permanent)
+    private void CleanExecute(string[] ruleIds, string[] exclusions, Guid session, bool permanent, int expectedItemCount = 0)
     {
         if (!OnUi(() => _cleanScanSessionId == session &&
                        exclusions.SequenceEqual(_settings.Exclusions, StringComparer.OrdinalIgnoreCase)))
@@ -1738,19 +1775,20 @@ public sealed partial class MainForm : Form
         Log2(Loc.Tr($"Очистка через брокер по показанному плану ({(permanent ? Loc.Tr("мимо корзины") : Loc.Tr("в корзину"))})..."));
         var payload = JsonSerializer.Serialize(new BrokerJobs.CleanExecutePayload(ruleIds,
             permanent ? "Permanent" : "Recycle", session, Exclusions: exclusions,
-            IncludeFullPathsInAudit: _settings.IncludeFullPathsInAudit));
+            IncludeFullPathsInAudit: _settings.IncludeFullPathsInAudit,
+            ExpectedItemCount: expectedItemCount,
+            CustomRules: OnUi(() => CustomCleanRulesFor(ruleIds))));
         var result = RunBroker(new BrokerJobRunner.JobRequest(WcCapability.CleanExecute, payload));
-        if (!result.Ok)
+        if (!result.Ok && result.ResultJson is null)
         {
-            if (result.Cancelled && result.ResultJson is not null)
-                Log2(Loc.Tr("ОЧИСТКА ОСТАНОВЛЕНА: ") + result.Error + Loc.Tr(" — ниже итог по уже обработанному."));
-            else
-            {
-                Log2(Loc.Tr($"[ОТКАЗ] {result.Error}"));
-                return;
-            }
+            Log2(Loc.Tr($"[ОТКАЗ] {result.Error}"));
+            return;
         }
-        var receipt = JsonSerializer.Deserialize<BrokerJobs.CleanExecuteResultDto>(result.ResultJson!)!;
+        if (!result.Ok)
+            Log2((result.Cancelled ? Loc.Tr("ОЧИСТКА ОСТАНОВЛЕНА: ") : Loc.Tr("[ОШИБКА] "))
+                + result.Error + Loc.Tr(" — ниже итог по уже обработанному."));
+        var receipt = BrokerResponse.Parse<BrokerJobs.CleanExecuteResultDto>(result.ResultJson);
+        if (receipt is null) { Log2(Loc.Tr("[ОШИБКА] ответ агента не разобран.")); return; }
         _cleanScanSessionId = null;
         _lastScanDto = null;
         OnUi(() => { if (_btnShowFiles is not null) _btnShowFiles.Visible = false; return 0; });
@@ -1799,7 +1837,9 @@ public sealed partial class MainForm : Form
     private static void LogCleanReceiptTo(Action<string> writeLog, BrokerJobs.CleanExecuteResultDto dto, bool permanent)
     {
         if (!string.IsNullOrEmpty(dto.RestorePointNote)) writeLog(Loc.Tr($"Точка восстановления: {dto.RestorePointNote}."));
-        if (dto.Cancelled > 0) writeLog(Loc.Tr($"Остановлено по ОТМЕНЕ: {dto.Cancelled} файлов не тронуты и остались на месте."));
+        if (dto.Cancelled > 0) writeLog(dto.TimedOut
+            ? Loc.Tr($"Остановлено по таймауту агента: {dto.Cancelled} файлов не тронуты и остались на месте.")
+            : Loc.Tr($"Остановлено по ОТМЕНЕ: {dto.Cancelled} файлов не тронуты и остались на месте."));
         writeLog(permanent
             ? Loc.Tr($"Удалено навсегда: {Mb(dto.FreedBytes)} ({dto.Deleted} файлов). Пропущено (заняты/изменились/нет доступа): {dto.Skipped}, сбои: {dto.Failed}.")
             : Loc.Tr($"Перемещено в корзину: {Mb(dto.RecycledBytes)} ({dto.Deleted} файлов) — место освободится после очистки корзины. Пропущено: {dto.Skipped}, сбои: {dto.Failed}."));
@@ -1876,7 +1916,13 @@ public sealed partial class MainForm : Form
         var seq = Interlocked.Increment(ref _journalLoadSeq);
         Task.Run(() => _engine.Journal.ListSessionsDetailed()).ContinueWith(t =>
         {
-            if (IsDisposed || seq != _journalLoadSeq || t.IsFaulted) return;
+            if (IsDisposed || seq != _journalLoadSeq) return;
+            if (t.IsFaulted)
+            {
+                AppendLog(_logJournal, Loc.Tr("[ОШИБКА] журнал не прочитан: ")
+                    + t.Exception?.GetBaseException().Message);
+                return;
+            }
             var listing = t.Result;
             _journalList.BeginUpdate();
             try
@@ -2022,6 +2068,79 @@ public sealed partial class MainForm : Form
                 : Loc.Tr("закрытие окна теперь завершает приложение"));
         };
         prefsStack.Controls.Add(_chkTray);
+
+        _chkWidget.Text = Loc.Tr("Показывать виджет нагрузки (OptiBox Pulse: ОЗУ, ЦП, диск)");
+        _chkWidget.Margin = new Padding(0, 3, 0, 3);
+        _chkWidget.Checked = _settings.Widget.Enabled;
+        _chkWidget.CheckedChanged += (_, _) => SetWidgetEnabled(_chkWidget.Checked);
+        prefsStack.Controls.Add(_chkWidget);
+        _cmbWidgetMode.Width = 180;
+        _cmbWidgetMode.AccessibleName = Loc.Tr("Размер виджета");
+        _cmbWidgetMode.Items.AddRange([Loc.Tr("Мини"), Loc.Tr("Компактный"), Loc.Tr("Расширенный")]);
+        _cmbWidgetMode.SelectedIndex = _settings.Widget.Mode switch { "mini" => 0, "expanded" => 2, _ => 1 };
+        _cmbWidgetMode.SelectedIndexChanged += (_, _) =>
+        {
+            _settings.Widget.Mode = _cmbWidgetMode.SelectedIndex switch { 0 => "mini", 2 => "expanded", _ => "compact" };
+            SaveSettings();
+            _widget?.ApplyMode(_settings.Widget.Mode);
+        };
+        var widgetRow = new FlowLayoutPanel
+        {
+            AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, FlowDirection = FlowDirection.LeftToRight,
+            BackColor = UiTheme.Panel, Margin = new Padding(0, 2, 0, 4), WrapContents = true,
+        };
+        widgetRow.Controls.Add(UiTheme.StyleMuted(new Label { Text = Loc.Tr("Размер виджета:"), AutoSize = true, Margin = new Padding(0, 7, 8, 0) }, 0, 0));
+        widgetRow.Controls.Add(_cmbWidgetMode);
+        _cmbWidgetOpacity.Width = 90;
+        _cmbWidgetOpacity.AccessibleName = Loc.Tr("Прозрачность виджета, %");
+        foreach (var p in new[] { 60, 75, 85, 92, 100 }) _cmbWidgetOpacity.Items.Add(p);
+        _cmbWidgetOpacity.SelectedItem = new[] { 60, 75, 85, 92, 100 }.FirstOrDefault(p => p >= _settings.Widget.Opacity, 100);
+        _cmbWidgetOpacity.SelectedIndexChanged += (_, _) =>
+        {
+            if (_cmbWidgetOpacity.SelectedItem is not int p) return;
+            _settings.Widget.Opacity = p;
+            SaveSettings();
+            _widget?.ApplySettings(_settings.Widget);
+        };
+        widgetRow.Controls.Add(UiTheme.StyleMuted(new Label { Text = Loc.Tr("Прозрачность:"), AutoSize = true, Margin = new Padding(12, 7, 8, 0) }, 0, 0));
+        widgetRow.Controls.Add(_cmbWidgetOpacity);
+        _cmbWidgetHotkey.Width = 130;
+        _cmbWidgetHotkey.AccessibleName = Loc.Tr("Горячая клавиша виджета");
+        foreach (var h in Wc.Core.Status.WidgetHotkeys.Choices) _cmbWidgetHotkey.Items.Add(h == Wc.Core.Status.WidgetHotkeys.None ? Loc.Tr("Нет") : h);
+        _cmbWidgetHotkey.SelectedIndex = Math.Max(0, Wc.Core.Status.WidgetHotkeys.Choices.ToList().IndexOf(Wc.Core.Status.WidgetHotkeys.Normalize(_settings.Widget.Hotkey)));
+        _cmbWidgetHotkey.SelectedIndexChanged += (_, _) =>
+        {
+            var idx = _cmbWidgetHotkey.SelectedIndex;
+            if ((uint)idx >= (uint)Wc.Core.Status.WidgetHotkeys.Choices.Count) return;
+            _settings.Widget.Hotkey = Wc.Core.Status.WidgetHotkeys.Choices[idx];
+            SaveSettings();
+            _widget?.ApplySettings(_settings.Widget);
+        };
+        widgetRow.Controls.Add(UiTheme.StyleMuted(new Label { Text = Loc.Tr("Клавиша:"), AutoSize = true, Margin = new Padding(12, 7, 8, 0) }, 0, 0));
+        widgetRow.Controls.Add(_cmbWidgetHotkey);
+        _chkWidgetTopMost.Text = Loc.Tr("Поверх всех окон");
+        _chkWidgetTopMost.AutoSize = true;
+        _chkWidgetTopMost.Margin = new Padding(12, 5, 0, 0);
+        _chkWidgetTopMost.Checked = _settings.Widget.TopMost;
+        _chkWidgetTopMost.CheckedChanged += (_, _) =>
+        {
+            _settings.Widget.TopMost = _chkWidgetTopMost.Checked;
+            SaveSettings();
+            _widget?.ApplySettings(_settings.Widget);
+        };
+        widgetRow.Controls.Add(_chkWidgetTopMost);
+        _chkWidgetFullscreen.Text = Loc.Tr("Скрывать в полноэкранных приложениях");
+        _chkWidgetFullscreen.AutoSize = true;
+        _chkWidgetFullscreen.Margin = new Padding(12, 5, 0, 0);
+        _chkWidgetFullscreen.Checked = _settings.Widget.HideFullscreen;
+        _chkWidgetFullscreen.CheckedChanged += (_, _) =>
+        {
+            _settings.Widget.HideFullscreen = _chkWidgetFullscreen.Checked;
+            SaveSettings();
+            _widget?.ApplySettings(_settings.Widget);
+        };
+        widgetRow.Controls.Add(_chkWidgetFullscreen);
+        prefsStack.Controls.Add(widgetRow);
 
         _chkAutoStart.Text = Loc.Tr("Запускать с Windows");
         _chkAutoStart.Margin = new Padding(0, 3, 0, 3);
@@ -2474,7 +2593,8 @@ public sealed partial class MainForm : Form
     {
         var result = RunBroker(new BrokerJobRunner.JobRequest(WcCapability.RestorePoints, "{}"));
         if (!result.Ok) { LogR(Loc.Tr($"[ОТКАЗ] {result.Error}")); return; }
-        var dto = JsonSerializer.Deserialize<BrokerJobs.RestorePointsResultDto>(result.ResultJson!)!;
+        var dto = BrokerResponse.Parse<BrokerJobs.RestorePointsResultDto>(result.ResultJson);
+        if (dto is null) { LogR(Loc.Tr("[ОШИБКА] ответ агента не разобран.")); return; }
         ApplyRestorePoints(dto.Points);
         LogR(dto.Detail);
     }
@@ -2484,11 +2604,13 @@ public sealed partial class MainForm : Form
         var result = RunBroker(
             new BrokerJobRunner.JobRequest(WcCapability.CreateRestorePoint, "{}"),
             new BrokerJobRunner.JobRequest(WcCapability.RestorePoints, "{}"));
-        if (!result.Ok) { LogR(Loc.Tr($"[ОТКАЗ] {result.Error}")); return; }
-        var created = JsonSerializer.Deserialize<BrokerJobs.RestorePointResultDto>(result.AllResults[0]!)!;
-        LogR(Loc.Tr($"точка восстановления: {created.Result} — {created.Detail}"));
-        var list = JsonSerializer.Deserialize<BrokerJobs.RestorePointsResultDto>(result.AllResults[1]!)!;
-        ApplyRestorePoints(list.Points);
+        if (!result.Ok && result.AllResults.Count == 0) { LogR(Loc.Tr($"[ОТКАЗ] {result.Error}")); return; }
+        if (!result.Ok) LogR(Loc.Tr("[ОШИБКА] ") + result.Error);
+        var created = BrokerResponse.ParseAt<BrokerJobs.RestorePointResultDto>(result, 0);
+        var list = BrokerResponse.ParseAt<BrokerJobs.RestorePointsResultDto>(result, 1);
+        if (created is null && list is null) { LogR(Loc.Tr("[ОШИБКА] ответ агента не разобран.")); return; }
+        if (created is not null) LogR(Loc.Tr($"точка восстановления: {created.Result} — {created.Detail}"));
+        if (list is not null) ApplyRestorePoints(list.Points);
     }
 
     private void ApplyRestorePoints(BrokerJobs.RestorePointDto[] points)
@@ -2532,7 +2654,7 @@ public sealed partial class MainForm : Form
         var btnProbe = MakeAction(Loc.Tr("ПРОВЕРИТЬ АГЕНТА (UAC)"), accent: false, icon: WcIconKind.Diagnostics);
         btnProbe.Click += (_, _) => ProbeAgent();
         var btnIntegrity = MakeAction(Loc.Tr("ЦЕЛОСТНОСТЬ ЖУРНАЛА (UAC)"), accent: false, icon: WcIconKind.Privacy);
-        btnIntegrity.Click += (_, _) => CheckJournalIntegrity();
+        btnIntegrity.Click += (_, _) => StartConfirmedOperation(CheckJournalIntegrity);
         var btnRepair = MakeAction(Loc.Tr("ПОЧИНИТЬ ЖУРНАЛ (UAC)"), accent: false, icon: WcIconKind.Warning);
         btnRepair.Click += (_, _) => RepairJournalConfirmed();
 
@@ -2595,7 +2717,8 @@ public sealed partial class MainForm : Form
         LogD(Loc.Tr("проверка целостности журнала через брокер (один UAC)..."));
         var result = RunBroker(new BrokerJobRunner.JobRequest(WcCapability.JournalIntegrity, "{}"));
         if (!result.Ok) { LogD(Loc.Tr("[ОТКАЗ] ") + result.Error); return; }
-        var dto = JsonSerializer.Deserialize<BrokerJobs.JournalIntegrityDto>(result.ResultJson!)!;
+        var dto = BrokerResponse.Parse<BrokerJobs.JournalIntegrityDto>(result.ResultJson);
+        if (dto is null) { LogD(Loc.Tr("[ОШИБКА] ответ агента не разобран.")); return; }
         LogD(Loc.Tr($"состояние: {dto.State} · сессий: {dto.Sessions}"));
         LogD("   " + dto.Detail);
         if (dto.QuarantineFolders.Length > 0)
@@ -2623,7 +2746,8 @@ public sealed partial class MainForm : Form
         LogD(Loc.Tr("починка журнала: перенос недоверенных файлов в карантин (один UAC)..."));
         var result = RunBroker(new BrokerJobRunner.JobRequest(WcCapability.RepairJournal, "{}"));
         if (!result.Ok) { LogD(Loc.Tr("[ОТКАЗ] ") + result.Error); return; }
-        var dto = JsonSerializer.Deserialize<BrokerJobs.RepairJournalResultDto>(result.ResultJson!)!;
+        var dto = BrokerResponse.Parse<BrokerJobs.RepairJournalResultDto>(result.ResultJson);
+        if (dto is null) { LogD(Loc.Tr("[ОШИБКА] ответ агента не разобран.")); return; }
         LogD(dto.Repaired ? Loc.Tr("ПОЧИНКА ВЫПОЛНЕНА.")
             : dto.Before.NeedsRepair ? Loc.Tr("Починку завершить не удалось.") : Loc.Tr("Починка не выполнялась."));
         LogD(Loc.Tr("   было: ") + dto.Before.State + " — " + dto.Before.Detail);
@@ -2818,6 +2942,24 @@ public sealed partial class MainForm : Form
         nameof(WcCapability.ApplyCustomizations) => Loc.Tr("персонализация Windows"),
         nameof(WcCapability.WslUpdate) => Loc.Tr("обновление WSL"),
         nameof(WcCapability.ForceEjectDrive) => Loc.Tr("принудительное извлечение USB"),
+        nameof(WcCapability.ExportDrivers) => Loc.Tr("резервная копия драйверов"),
+        nameof(WcCapability.DeleteDriverPackage) => Loc.Tr("удаление пакета драйвера"),
+        nameof(WcCapability.RunOsRepair) => Loc.Tr("ремонт Windows"),
+        nameof(WcCapability.SetPowerPlan) => Loc.Tr("схема питания"),
+        nameof(WcCapability.SetServiceStartup) => Loc.Tr("тип запуска службы"),
+        nameof(WcCapability.InstallWindowsUpdates) => Loc.Tr("установка обновлений Windows"),
+        nameof(WcCapability.ConfigureWindowsUpdate) => Loc.Tr("настройка Windows Update"),
+        nameof(WcCapability.SecureWipe) => Loc.Tr("безвозвратное затирание"),
+        nameof(WcCapability.RestoreDriverPackage) => Loc.Tr("восстановление драйверов"),
+        nameof(WcCapability.ManageOptionalFeatures) => Loc.Tr("компоненты Windows"),
+        nameof(WcCapability.ApplyContextMenu) => Loc.Tr("контекстное меню"),
+        nameof(WcCapability.SetUserPath) => Loc.Tr("пользовательский PATH"),
+        nameof(WcCapability.SetDoh) => Loc.Tr("DNS-over-HTTPS"),
+        nameof(WcCapability.ResetNetwork) => Loc.Tr("сброс сети"),
+        nameof(WcCapability.ReadOptionalFeatures) => Loc.Tr("список компонентов Windows"),
+        nameof(WcCapability.RunSysprep) => Loc.Tr("Sysprep (режим аудита)"),
+        nameof(WcCapability.RelocateUserFolder) => Loc.Tr("перенос папки профиля"),
+        nameof(WcCapability.SetDesktopWallpaper) => Loc.Tr("смена обоев"),
         _ => cap,
     };
 

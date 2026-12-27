@@ -51,8 +51,8 @@ public sealed partial class MainForm
     {
         RefreshDnsAdapters();
         RefreshHostsList();
-        _ = RefreshUsbDrivesAsync();
-        _ = RefreshWslAsync();
+        _ = RefreshUsbDrivesSafelyAsync();
+        _ = RefreshWslSafelyAsync();
     }
 
     private Control BuildDnsCard()
@@ -80,7 +80,7 @@ public sealed partial class MainForm
         btnFlush.Click += (_, _) => ConfirmThenRun(Loc.Tr("Очистить системный кэш DNS (ipconfig /flushdns)?"), () =>
         {
             var res = RunBroker(new BrokerJobRunner.JobRequest(WcCapability.FlushDns, "{}"));
-            var dto = res.HasResultReceipt ? JsonSerializer.Deserialize<BrokerJobs.SimpleResultDto>(res.ResultJson!) : null;
+            var dto = res.HasResultReceipt ? BrokerResponse.Parse<BrokerJobs.SimpleResultDto>(res.ResultJson) : null;
             OnUi(() => _dnsCurrentLabel.Text = dto?.Detail ?? res.Error ?? Loc.Tr("Сбой сброса DNS."));
         });
 
@@ -163,7 +163,7 @@ public sealed partial class MainForm
             {
                 var payload = JsonSerializer.Serialize(new BrokerJobs.SetDnsPayload(adapter.InterfaceId, preset.Id));
                 var res = RunBroker(new BrokerJobRunner.JobRequest(WcCapability.SetDns, payload));
-                var dto = res.HasResultReceipt ? JsonSerializer.Deserialize<BrokerJobs.SimpleResultDto>(res.ResultJson!) : null;
+                var dto = res.HasResultReceipt ? BrokerResponse.Parse<BrokerJobs.SimpleResultDto>(res.ResultJson) : null;
                 OnUi(() =>
                 {
                     RefreshDnsAdapters();
@@ -284,7 +284,7 @@ public sealed partial class MainForm
         ConfirmThenRun(question, () =>
         {
             var res = RunBroker(new BrokerJobRunner.JobRequest(WcCapability.EditHosts, JsonSerializer.Serialize(payload)));
-            var dto = res.HasResultReceipt ? JsonSerializer.Deserialize<BrokerJobs.SimpleResultDto>(res.ResultJson!) : null;
+            var dto = res.HasResultReceipt ? BrokerResponse.Parse<BrokerJobs.SimpleResultDto>(res.ResultJson) : null;
             OnUi(() =>
             {
                 if (dto?.Ok == true) onSuccessUi?.Invoke();
@@ -350,20 +350,32 @@ public sealed partial class MainForm
                 _ => "",
             };
         };
-        _locksGrid.SelectionChanged += (_, _) =>
+        var locksInspecting = false;
+        void UpdateKillButton()
         {
+            if (btnKill is null) return;
             var idx = _locksGrid.CurrentCell?.RowIndex ?? -1;
-            btnKill.Enabled = (uint)idx < (uint)_lockedProcesses.Length && _lockedProcesses[idx].CanTerminate;
-        };
+            btnKill.Enabled = !locksInspecting && (uint)idx < (uint)_lockedProcesses.Length && _lockedProcesses[idx].CanTerminate;
+        }
+        _locksGrid.SelectionChanged += (_, _) => UpdateKillButton();
 
-        void RunInspect(string target)
+        async Task<FileLockReport?> InspectLocksAsync(string target)
         {
             _locksStatus.Text = Loc.Tr("Проверяем блокировки…");
-            var report = FileLockInspector.Inspect(target);
+            try { return await Task.Run(() => FileLockInspector.Inspect(target)); }
+            catch (Exception ex) when (ex is not (OutOfMemoryException or AccessViolationException))
+            {
+                if (!IsDisposed && !Disposing) _locksStatus.Text = ex.Message;
+                return null;
+            }
+        }
+
+        void ApplyLockReport(FileLockReport report)
+        {
             _lockedProcesses = report.Processes.ToArray();
             _locksGrid.RowCount = _lockedProcesses.Length;
             _locksGrid.Invalidate();
-            btnKill.Enabled = _lockedProcesses.Length > 0 && (_locksGrid.CurrentCell?.RowIndex is int i && (uint)i < (uint)_lockedProcesses.Length && _lockedProcesses[i].CanTerminate);
+            UpdateKillButton();
             _locksStatus.Text = report.Error is not null
                 ? report.Error
                 : report.Processes.Count == 0
@@ -371,19 +383,42 @@ public sealed partial class MainForm
                     : Loc.Tr($"Найдено процессов: {report.Processes.Count} (проверено файлов: {report.InspectedFiles}).");
         }
 
-        btnBrowseFile.Click += (_, _) =>
+        async Task RunInspectAsync(string target)
+        {
+            if (locksInspecting) return;
+            locksInspecting = true;
+            btnInspect.Enabled = false;
+            btnKill.Enabled = false;
+            try
+            {
+                var report = await InspectLocksAsync(target);
+                if (report is not null && !IsDisposed && !Disposing) ApplyLockReport(report);
+            }
+            finally
+            {
+                locksInspecting = false;
+                if (!IsDisposed && !Disposing)
+                {
+                    btnInspect.Enabled = true;
+                    UpdateKillButton();
+                }
+            }
+        }
+
+        btnBrowseFile.Click += async (_, _) =>
         {
             using var dlg = new OpenFileDialog { DereferenceLinks = false, CheckFileExists = true };
-            if (dlg.ShowDialog(this) == DialogResult.OK) { pathBox.Text = dlg.FileName; RunInspect(dlg.FileName); }
+            if (dlg.ShowDialog(this) == DialogResult.OK) { pathBox.Text = dlg.FileName; await RunInspectAsync(dlg.FileName); }
         };
-        btnBrowseFolder.Click += (_, _) =>
+        btnBrowseFolder.Click += async (_, _) =>
         {
             using var dlg = new FolderBrowserDialog { ShowNewFolderButton = false };
-            if (dlg.ShowDialog(this) == DialogResult.OK) { pathBox.Text = dlg.SelectedPath; RunInspect(dlg.SelectedPath); }
+            if (dlg.ShowDialog(this) == DialogResult.OK) { pathBox.Text = dlg.SelectedPath; await RunInspectAsync(dlg.SelectedPath); }
         };
-        btnInspect.Click += (_, _) => RunInspect(pathBox.Text);
-        btnKill.Click += (_, _) =>
+        btnInspect.Click += async (_, _) => await RunInspectAsync(pathBox.Text);
+        btnKill.Click += async (_, _) =>
         {
+            if (locksInspecting) return;
             var idx = _locksGrid.CurrentCell?.RowIndex ?? -1;
             if ((uint)idx >= (uint)_lockedProcesses.Length) return;
             var proc = _lockedProcesses[idx];
@@ -391,9 +426,28 @@ public sealed partial class MainForm
             var label = string.IsNullOrWhiteSpace(proc.ProcessName) ? proc.AppName : proc.ProcessName;
             if (!ConfirmHomeAction(Loc.Tr($"Завершить процесс «{label}» (PID {proc.Pid})? Несохранённые данные в этой программе могут быть потеряны.")))
                 return;
-            var (_, detail) = FileLockInspector.TerminateProcess(proc);
-            RunInspect(pathBox.Text);
-            _locksStatus.Text = detail;
+            locksInspecting = true;
+            btnInspect.Enabled = false;
+            btnKill.Enabled = false;
+            try
+            {
+                var (_, detail) = await Task.Run(() => FileLockInspector.TerminateProcess(proc));
+                var report = await InspectLocksAsync(pathBox.Text);
+                if (!IsDisposed && !Disposing)
+                {
+                    if (report is not null) ApplyLockReport(report);
+                    _locksStatus.Text = detail;
+                }
+            }
+            finally
+            {
+                locksInspecting = false;
+                if (!IsDisposed && !Disposing)
+                {
+                    btnInspect.Enabled = true;
+                    UpdateKillButton();
+                }
+            }
         };
 
         body.Controls.Add(MakeButtonRow(pathBox, btnBrowseFile, btnBrowseFolder, btnInspect, btnKill));
@@ -525,6 +579,19 @@ public sealed partial class MainForm
         _usbLocksGrid.RowCount = _usbLockProcesses.Length;
         _usbLocksGrid.Invalidate();
         UpdateUsbEjectButtons();
+    }
+
+    private async Task RefreshUsbDrivesSafelyAsync(bool preserveStatus = false)
+    {
+        try { await RefreshUsbDrivesAsync(preserveStatus); }
+        catch (Exception ex) when (ex is not (OutOfMemoryException or AccessViolationException))
+        {
+            if (!IsDisposed && !Disposing && _usbStatus is not null)
+            {
+                _usbStatus.ForeColor = UiTheme.Warning;
+                _usbStatus.Text = ex.Message;
+            }
+        }
     }
 
     private async Task RefreshUsbDrivesAsync(bool preserveStatus = false)
@@ -705,7 +772,7 @@ public sealed partial class MainForm
                     identity.ExpectedVolumeGuids);
                 var payload = JsonSerializer.Serialize(new BrokerJobs.ForceEjectPayload(drive.Letter, expected));
                 var res = RunBroker(new BrokerJobRunner.JobRequest(WcCapability.ForceEjectDrive, payload));
-                var dto = res.HasResultReceipt ? JsonSerializer.Deserialize<BrokerJobs.ForceEjectResultDto>(res.ResultJson!) : null;
+                var dto = res.HasResultReceipt ? BrokerResponse.Parse<BrokerJobs.ForceEjectResultDto>(res.ResultJson) : null;
                 OnUi(() =>
                 {
                     if (dto is not null)
@@ -718,7 +785,7 @@ public sealed partial class MainForm
                         _usbStatus.Text = dto.Detail;
                         // Refresh drives only when Windows PnP confirmed detachment; probing dismounted-but-attached volumes could re-mount them.
                         if (dto.Ok && dto.DeviceEjected)
-                            _ = RefreshUsbDrivesAsync(preserveStatus: true);
+                            _ = RefreshUsbDrivesSafelyAsync(preserveStatus: true);
                     }
                     else
                     {
@@ -877,12 +944,12 @@ public sealed partial class MainForm
             () =>
             {
                 var res = RunBroker(new BrokerJobRunner.JobRequest(WcCapability.WslUpdate, "{}"));
-                var dto = res.HasResultReceipt ? JsonSerializer.Deserialize<BrokerJobs.SimpleResultDto>(res.ResultJson!) : null;
+                var dto = res.HasResultReceipt ? BrokerResponse.Parse<BrokerJobs.SimpleResultDto>(res.ResultJson) : null;
                 OnUi(() =>
                 {
                     _wslStatus.Text = dto?.Detail ?? res.Error ?? Loc.Tr("Не удалось обновить WSL.");
                     _wslStatus.ForeColor = dto?.Ok == true ? UiTheme.Success : UiTheme.Warning;
-                    _ = RefreshWslAsync();
+                    _ = RefreshWslSafelyAsync();
                 });
             });
 
@@ -924,6 +991,19 @@ public sealed partial class MainForm
         _wslCancelBtn.Enabled = false;
         _wslStatus.ForeColor = UiTheme.Warning;
         _wslStatus.Text = Loc.Tr("Отменяем экспорт WSL…");
+    }
+
+    private async Task RefreshWslSafelyAsync()
+    {
+        try { await RefreshWslAsync(); }
+        catch (Exception ex) when (ex is not (OutOfMemoryException or AccessViolationException))
+        {
+            if (!IsDisposed && !Disposing && _wslStatus is not null)
+            {
+                _wslStatus.ForeColor = UiTheme.Warning;
+                _wslStatus.Text = ex.Message;
+            }
+        }
     }
 
     private async Task RefreshWslAsync()

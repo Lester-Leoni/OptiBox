@@ -1,0 +1,24 @@
+{
+  "$schemaVersion": 1,
+  "category": "oem",
+  "entries": [
+    { "id": "oem.bingnews", "title": "Microsoft News (Bing News)", "package": "Microsoft.BingNews", "group": "Новости и погода" },
+    { "id": "oem.bingweather", "title": "Погода (Bing Weather)", "package": "Microsoft.BingWeather", "group": "Новости и погода" },
+    { "id": "oem.gethelp", "title": "Советы (Get Help)", "package": "Microsoft.GetHelp", "group": "Системные" },
+    { "id": "oem.getstarted", "title": "Начало работы (Get Started)", "package": "Microsoft.Getstarted", "group": "Системные" },
+    { "id": "oem.solitaire", "title": "Microsoft Solitaire Collection", "package": "Microsoft.MicrosoftSolitaireCollection", "group": "Игры" },
+    { "id": "oem.people", "title": "Люди (People)", "package": "Microsoft.People", "group": "Системные" },
+    { "id": "oem.feedbackhub", "title": "Центр отзывов (Feedback Hub)", "package": "Microsoft.WindowsFeedbackHub", "group": "Системные" },
+    { "id": "oem.xboxapp", "title": "Xbox (приложение)", "package": "Microsoft.XboxApp", "group": "Игры" },
+    { "id": "oem.xboxoverlay", "title": "Xbox Game Overlay", "package": "Microsoft.XboxGameOverlay", "group": "Игры" },
+    { "id": "oem.zunemusic", "title": "Groove Music / Media Player", "package": "Microsoft.ZuneMusic", "group": "Медиа" },
+    { "id": "oem.zunevideo", "title": "Кино и ТВ (Movies & TV)", "package": "Microsoft.ZuneVideo", "group": "Медиа" },
+    { "id": "oem.mixedreality", "title": "Mixed Reality Portal", "package": "Microsoft.MixedReality.Portal", "group": "Системные" },
+    { "id": "oem.skype", "title": "Skype", "package": "Microsoft.SkypeApp", "group": "Общение" },
+    { "id": "oem.yourphone", "title": "Связь с телефоном (Phone Link)", "package": "Microsoft.YourPhone", "group": "Системные" },
+    { "id": "oem.todos", "title": "Microsoft To Do", "package": "Microsoft.Todos", "group": "Системные" },
+    { "id": "oem.maps", "title": "Карты (Maps)", "package": "Microsoft.WindowsMaps", "group": "Системные" },
+    { "id": "oem.print3d", "title": "Print 3D", "package": "Microsoft.Print3D", "group": "Системные" },
+    { "id": "oem.3dviewer", "title": "3D Viewer", "package": "Microsoft.Microsoft3DViewer", "group": "Системные" }
+  ]
+}

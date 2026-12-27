@@ -24,14 +24,43 @@ public static class DriverUpdates
     public static DriverScan Scan(bool online = true)
     {
         var session = Open(UpdateSessionClass);
-        var all = ReadOffers(session, Criteria, online, out var skipped);
-        if (all.Length == 0) return new([], skipped);
-        var assigned = ReadOffers(session, Criteria + " AND IsAssigned=1 AND BrowseOnly=0", online: false, out _)
-            .Select(x => x.Offer.Selection).ToHashSet();
-        var optional = ReadOffers(session, Criteria + " AND BrowseOnly=1", online: false, out _)
-            .Select(x => x.Offer.Selection).ToHashSet();
-        return new(all.Select(x => MarkSelection(x.Offer, assigned.Contains(x.Offer.Selection),
-            optional.Contains(x.Offer.Selection))).OrderByDescending(x => x.Recommended).ThenBy(x => x.Title, StringComparer.CurrentCultureIgnoreCase).ToArray(), skipped);
+        try
+        {
+            var all = ReadOffers(session, Criteria, online, out var skipped);
+            try
+            {
+                if (all.Length == 0) return new([], skipped);
+                var assigned = ReadSelectionSet(session, Criteria + " AND IsAssigned=1 AND BrowseOnly=0");
+                var optional = ReadSelectionSet(session, Criteria + " AND BrowseOnly=1");
+                return new(all.Select(x => MarkSelection(x.Offer, assigned.Contains(x.Offer.Selection),
+                    optional.Contains(x.Offer.Selection))).OrderByDescending(x => x.Recommended).ThenBy(x => x.Title, StringComparer.CurrentCultureIgnoreCase).ToArray(), skipped);
+            }
+            finally { ReleaseCandidates(all); }
+        }
+        finally { ReleaseCom(session); }
+    }
+
+    private static HashSet<DriverSelection> ReadSelectionSet(object session, string criteria)
+    {
+        var rows = ReadOffers(session, criteria, online: false, out _);
+        try { return rows.Select(x => x.Offer.Selection).ToHashSet(); }
+        finally { ReleaseCandidates(rows); }
+    }
+
+    private static void ReleaseCandidates(IEnumerable<Candidate>? rows)
+    {
+        if (rows is null) return;
+        foreach (var r in rows) ReleaseCom(r.Update);
+    }
+
+    private static void ReleaseCom(object? value)
+    {
+        if (value is null) return;
+        try
+        {
+            if (Marshal.IsComObject(value)) Marshal.ReleaseComObject(value);
+        }
+        catch { /* best-effort COM lifetime */ }
     }
 
     // Not assigned for Automatic Updates does not necessarily mean BrowseOnly.
@@ -44,33 +73,50 @@ public static class DriverUpdates
         ValidateSelection(selected);
         if (cancelled()) return NotStarted(selected, Loc.Tr("Операция отменена."), cancelled: true);
         dynamic session = Open(UpdateSessionClass);
-        dynamic installer = session.CreateUpdateInstaller();
-        if ((bool)installer.RebootRequiredBeforeInstallation)
-            return NotStarted(selected, Loc.Tr("Сначала перезагрузите компьютер."), reboot: true);
-        CheckBusy((object)installer);
-        progress(Loc.Tr("Проверяем доступность драйверов…"), 0, selected.Length);
-        // Same WUA policy as search. Re-resolve the exact approved ID + revision on this PC;
-        // no file name, URL or command is accepted by the elevated installer.
-        var live = ReadOffers((object)session, Criteria, online: true, out _).ToDictionary(x => x.Offer.Selection);
-        if (cancelled()) return NotStarted(selected, Loc.Tr("Операция отменена."), cancelled: true);
-        if (selected.Any(live.ContainsKey))
+        object? installerObject = null;
+        try
         {
-            progress(Loc.Tr("Создаём точку восстановления…"), 0, selected.Length);
-            RestorePointGate.Check(restorePoints, "driver updates", Loc.Tr("Установка драйверов остановлена."));
-        }
+            dynamic installer = session.CreateUpdateInstaller();
+            installerObject = (object)installer;
+            if ((bool)installer.RebootRequiredBeforeInstallation)
+                return NotStarted(selected, Loc.Tr("Сначала перезагрузите компьютер."), reboot: true);
+            CheckBusy((object)installer);
+            progress(Loc.Tr("Проверяем доступность драйверов…"), 0, selected.Length);
+            // Same WUA policy as search. Re-resolve the exact approved ID + revision on this PC;
+            // no file name, URL or command is accepted by the elevated installer.
+            var initialRows = ReadOffers((object)session, Criteria, online: true, out _);
+            HashSet<DriverSelection> liveKeys;
+            try { liveKeys = initialRows.Select(x => x.Offer.Selection).ToHashSet(); }
+            finally { ReleaseCandidates(initialRows); }
+            if (cancelled()) return NotStarted(selected, Loc.Tr("Операция отменена."), cancelled: true);
+            if (selected.Any(liveKeys.Contains))
+            {
+                progress(Loc.Tr("Создаём точку восстановления…"), 0, selected.Length);
+                RestorePointGate.Check(restorePoints, "driver updates", Loc.Tr("Установка драйверов остановлена."));
+            }
 
-        return RunQueue(selected, cancelled, (key, index) =>
+            return RunQueue(selected, cancelled, (key, index) =>
+            {
+                // A preceding installation can make a second driver inapplicable.
+                if (!liveKeys.Contains(key))
+                    return new(key, "", false, Loc.Tr("Обновление больше не предлагается."));
+                var current = ReadOffers((object)session, Criteria, online: false, out _);
+                try
+                {
+                    var candidate = current.SingleOrDefault(x => x.Offer.Selection == key);
+                    if (candidate is null)
+                        return new(key, "", false, Loc.Tr("Обновление больше не предлагается."));
+                    progress(candidate.Offer.Title, index * 2, selected.Length * 2);
+                    return InstallOne((object)session, (object)installer, candidate, index, selected.Length, cancelled, progress);
+                }
+                finally { ReleaseCandidates(current); }
+            });
+        }
+        finally
         {
-            // A preceding installation can make a second driver inapplicable.
-            if (!live.ContainsKey(key))
-                return new(key, "", false, Loc.Tr("Обновление больше не предлагается."));
-            var current = ReadOffers((object)session, Criteria, online: false, out _);
-            var candidate = current.SingleOrDefault(x => x.Offer.Selection == key);
-            if (candidate is null)
-                return new(key, "", false, Loc.Tr("Обновление больше не предлагается."));
-            progress(candidate.Offer.Title, index * 2, selected.Length * 2);
-            return InstallOne((object)session, (object)installer, candidate, index, selected.Length, cancelled, progress);
-        });
+            ReleaseCom(installerObject);
+            ReleaseCom((object)session);
+        }
     }
 
     private static DriverOutcome InstallOne(object sessionObject, object installerObject, Candidate candidate,
@@ -78,42 +124,62 @@ public static class DriverUpdates
     {
         var key = candidate.Offer.Selection;
         string title = candidate.Offer.Title;
-        dynamic session = sessionObject, installer = installerObject, update = candidate.Update;
-        if ((bool)installer.RebootRequiredBeforeInstallation)
-            return new(key, title, false, Loc.Tr("Сначала перезагрузите компьютер."), RestartRequired: true);
-        CheckBusy(installerObject);
-        if (!(bool)update.EulaAccepted || (bool)update.InstallationBehavior.CanRequestUserInput)
-            return new(key, title, false, Loc.Tr("Windows требует отдельного подтверждения."));
-        if (cancelled()) return new(key, title, false, Loc.Tr("Операция отменена."), Cancelled: true);
-        dynamic collection = Open(UpdateCollectionClass);
-        collection.Add(update);
-        if (!(bool)update.IsDownloaded)
-        {
-            progress(Loc.Tr($"Скачивание: {title}"), index * 2, totalCount * 2);
-            dynamic downloader = session.CreateUpdateDownloader();
-            downloader.Updates = collection;
-            dynamic batch = downloader.Download();
-            dynamic download = batch.GetUpdateResult(0);
-            if ((int)batch.ResultCode != Succeeded || (int)download.ResultCode != Succeeded)
-                return Classify(key, title, (int)batch.ResultCode, (int)download.ResultCode, (int)download.HResult, false);
-        }
-        if (cancelled()) return new(key, title, false, Loc.Tr("Операция отменена."), Cancelled: true);
-        if ((bool)installer.RebootRequiredBeforeInstallation)
-            return new(key, title, false, Loc.Tr("Сначала перезагрузите компьютер."), RestartRequired: true);
-        progress(Loc.Tr($"Установка: {title}"), index * 2 + 1, totalCount * 2);
-        installer.Updates = collection;
-        dynamic installationResult = installer.Install();
-        bool reboot = (bool)installationResult.RebootRequired;
+        object? collectionObject = null, downloaderObject = null, batchObject = null;
+        object? downloadObject = null, installResultObject = null, installObject = null;
         try
         {
-            dynamic installation = installationResult.GetUpdateResult(0);
-            reboot |= (bool)installation.RebootRequired;
-            return Classify(key, title, (int)installationResult.ResultCode, (int)installation.ResultCode,
-                (int)installation.HResult, reboot);
+            dynamic session = sessionObject, installer = installerObject, update = candidate.Update;
+            if ((bool)installer.RebootRequiredBeforeInstallation)
+                return new(key, title, false, Loc.Tr("Сначала перезагрузите компьютер."), RestartRequired: true);
+            CheckBusy(installerObject);
+            if (!(bool)update.EulaAccepted || (bool)update.InstallationBehavior.CanRequestUserInput)
+                return new(key, title, false, Loc.Tr("Windows требует отдельного подтверждения."));
+            if (cancelled()) return new(key, title, false, Loc.Tr("Операция отменена."), Cancelled: true);
+            dynamic collection = Open(UpdateCollectionClass);
+            collectionObject = (object)collection;
+            collection.Add(update);
+            if (!(bool)update.IsDownloaded)
+            {
+                progress(Loc.Tr($"Скачивание: {title}"), index * 2, totalCount * 2);
+                dynamic downloader = session.CreateUpdateDownloader();
+                downloaderObject = (object)downloader;
+                downloader.Updates = collection;
+                dynamic batch = downloader.Download();
+                batchObject = (object)batch;
+                dynamic download = batch.GetUpdateResult(0);
+                downloadObject = (object)download;
+                if ((int)batch.ResultCode != Succeeded || (int)download.ResultCode != Succeeded)
+                    return Classify(key, title, (int)batch.ResultCode, (int)download.ResultCode, (int)download.HResult, false);
+            }
+            if (cancelled()) return new(key, title, false, Loc.Tr("Операция отменена."), Cancelled: true);
+            if ((bool)installer.RebootRequiredBeforeInstallation)
+                return new(key, title, false, Loc.Tr("Сначала перезагрузите компьютер."), RestartRequired: true);
+            progress(Loc.Tr($"Установка: {title}"), index * 2 + 1, totalCount * 2);
+            installer.Updates = collection;
+            dynamic installationResult = installer.Install();
+            installResultObject = (object)installationResult;
+            bool reboot = (bool)installationResult.RebootRequired;
+            try
+            {
+                dynamic installation = installationResult.GetUpdateResult(0);
+                installObject = (object)installation;
+                reboot |= (bool)installation.RebootRequired;
+                return Classify(key, title, (int)installationResult.ResultCode, (int)installation.ResultCode,
+                    (int)installation.HResult, reboot);
+            }
+            catch (Exception)
+            {
+                return new(key, title, false, Loc.Tr("Результат не подтверждён. Проверьте обновления заново."), reboot, Stop: true);
+            }
         }
-        catch (Exception)
+        finally
         {
-            return new(key, title, false, Loc.Tr("Результат не подтверждён. Проверьте обновления заново."), reboot, Stop: true);
+            ReleaseCom(installObject);
+            ReleaseCom(installResultObject);
+            ReleaseCom(downloadObject);
+            ReleaseCom(batchObject);
+            ReleaseCom(downloaderObject);
+            ReleaseCom(collectionObject);
         }
     }
 
@@ -197,35 +263,62 @@ public static class DriverUpdates
 
     private static Candidate[] ReadOffers(object sessionObject, string criteria, bool online, out int skipped)
     {
-        dynamic session = sessionObject;
-        dynamic searcher = session.CreateUpdateSearcher();
-        searcher.Online = online;
-        dynamic result = searcher.Search(criteria);
-        if ((int)result.ResultCode != Succeeded)
-            throw new InvalidOperationException(Loc.Tr("Windows Update не завершил поиск драйверов."));
-        var offers = new List<Candidate>();
-        dynamic updates = result.Updates;
-        skipped = 0;
-        for (var index = 0; index < (int)updates.Count; index++)
+        object? searcherObject = null, resultObject = null, updatesObject = null;
+        try
         {
-            dynamic update = updates.Item(index);
-            var deviceClass = (string?)update.DriverClass;
-            var title = (string?)update.Title;
-            var revision = (int)update.Identity.RevisionNumber;
-            if (!Guid.TryParse((string?)update.Identity.UpdateID, out var id)
-                || !Eligible(deviceClass, (string?)update.DriverHardwareID, title, id, revision))
+            dynamic session = sessionObject;
+            dynamic searcher = session.CreateUpdateSearcher();
+            searcherObject = (object)searcher;
+            searcher.Online = online;
+            dynamic result = searcher.Search(criteria);
+            resultObject = (object)result;
+            if ((int)result.ResultCode != Succeeded)
+                throw new InvalidOperationException(Loc.Tr("Windows Update не завершил поиск драйверов."));
+            var offers = new List<Candidate>();
+            dynamic updates = result.Updates;
+            updatesObject = (object)updates;
+            skipped = 0;
+            for (var index = 0; index < (int)updates.Count; index++)
             {
-                skipped++;
-                continue;
+                object? updateRc = null, identityRc = null;
+                var keepUpdate = false;
+                try
+                {
+                    dynamic update = updates.Item(index);
+                    updateRc = (object)update;
+                    dynamic identity = update.Identity;
+                    identityRc = (object)identity;
+                    var deviceClass = (string?)update.DriverClass;
+                    var title = (string?)update.Title;
+                    var revision = (int)identity.RevisionNumber;
+                    if (!Guid.TryParse((string?)identity.UpdateID, out var id)
+                        || !Eligible(deviceClass, (string?)update.DriverHardwareID, title, id, revision))
+                    {
+                        skipped++;
+                        continue;
+                    }
+                    offers.Add(new Candidate(new DriverOffer(new(id, revision), title!,
+                        (string?)update.DriverManufacturer ?? "", deviceClass!, (DateTime)update.DriverVerDate, false,
+                        (string?)update.DriverModel ?? ""), updateRc));
+                    keepUpdate = true; // released via ReleaseCandidates by the caller
+                }
+                finally
+                {
+                    ReleaseCom(identityRc);
+                    if (!keepUpdate) ReleaseCom(updateRc);
+                }
             }
-            offers.Add(new Candidate(new DriverOffer(new(id, revision), title!,
-                (string?)update.DriverManufacturer ?? "", deviceClass!, (DateTime)update.DriverVerDate, false,
-                (string?)update.DriverModel ?? ""), (object)update));
+            var unique = offers.GroupBy(x => x.Offer.Selection.Id).Where(group => group.Count() == 1)
+                .Select(group => group.Single()).ToArray();
+            skipped += offers.Count - unique.Length;
+            return unique;
         }
-        var unique = offers.GroupBy(x => x.Offer.Selection.Id).Where(group => group.Count() == 1)
-            .Select(group => group.Single()).ToArray();
-        skipped += offers.Count - unique.Length;
-        return unique;
+        finally
+        {
+            ReleaseCom(updatesObject);
+            ReleaseCom(resultObject);
+            ReleaseCom(searcherObject);
+        }
     }
 
     private static object Open(Guid clsid) => Activator.CreateInstance(Type.GetTypeFromCLSID(clsid, throwOnError: true)!)!;

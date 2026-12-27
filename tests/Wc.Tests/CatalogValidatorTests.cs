@@ -65,8 +65,8 @@ public sealed class CatalogValidatorTests
     {
         var report = CatalogValidator.ValidateDirectory(CatalogDirectory());
         Assert.True(report.Ok, string.Join("; ", report.Issues.Where(i => i.IsError).Select(i => i.Message)));
-        Assert.Equal(4, report.FilesChecked); // three catalogs + en.json
-        Assert.Equal(168, report.EntriesChecked);
+        Assert.Equal(6, report.FilesChecked); // five rule catalogs + en.json
+        Assert.Equal(210, report.EntriesChecked); // 174 core + 18 install + 18 OEM
         Assert.Contains(report.EntryIds, id => id == "privacy.telemetry.diagtrack");
         Assert.Contains(report.EntryIds, id => id == "privacy.ai.click-to-do");
         Assert.Contains(report.EntryIds, id => id == "privacy.ai.edge");
@@ -108,7 +108,7 @@ public sealed class CatalogValidatorTests
     {
         var report = CatalogValidator.ValidateEmbedded();
         Assert.True(report.Ok, string.Join("; ", report.Issues.Where(i => i.IsError).Select(i => i.Message)));
-        Assert.Equal(168, report.EntriesChecked);
+        Assert.Equal(210, report.EntriesChecked);
     }
 
     [Fact]
@@ -458,7 +458,7 @@ public sealed class CatalogValidatorTests
         {
             var report = CatalogValidator.ValidateDirectory(dir);
             Assert.False(report.Ok);
-            Assert.Equal(3, report.Issues.Count(i => i.IsError && i.Code == "file-missing"));
+            Assert.Equal(5, report.Issues.Count(i => i.IsError && i.Code == "file-missing"));
         }
         finally
         {

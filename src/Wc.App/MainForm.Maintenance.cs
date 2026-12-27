@@ -424,7 +424,7 @@ public sealed partial class MainForm
 
     // Only a modal review of the scanned plan can produce this object. Rules and exclusions
     // are snapshots, not live preferences or a fresh "same session" scan in the execute batch.
-    private sealed record ReviewedMaintenancePlan(Guid SessionId, string[] RuleIds, string[] Exclusions);
+    private sealed record ReviewedMaintenancePlan(Guid SessionId, string[] RuleIds, string[] Exclusions, int ItemCount);
 
     private bool ReviewMaintenanceFiles(string[] requestedRules, string label, Action<string> log,
         out ReviewedMaintenancePlan? reviewed)
@@ -441,7 +441,7 @@ public sealed partial class MainForm
             log(Loc.Tr($"[ОТКАЗ] {scan.Error ?? Loc.Tr("Проверка остановлена.")}"));
             return false;
         }
-        var dto = JsonSerializer.Deserialize<BrokerJobs.CleanAnalyzeResultDto>(scan.ResultJson);
+        var dto = BrokerResponse.Parse<BrokerJobs.CleanAnalyzeResultDto>(scan.ResultJson);
         if (dto is null || dto.Cancelled)
         {
             log(Loc.Tr("Проверка остановлена."));
@@ -484,7 +484,7 @@ public sealed partial class MainForm
             log(Loc.Tr("План очистки не подтверждён. Удаление не выполнялось."));
             return false;
         }
-        reviewed = new ReviewedMaintenancePlan(consent.Value, rules, exclusions);
+        reviewed = new ReviewedMaintenancePlan(consent.Value, rules, exclusions, dto.ItemCount);
         return true;
     }
 
@@ -523,7 +523,7 @@ public sealed partial class MainForm
             cleanIdx = jobs.Count;
             jobs.Add(new(WcCapability.CleanExecute, JsonSerializer.Serialize(
                 new BrokerJobs.CleanExecutePayload(plan.RuleIds, "Permanent", plan.SessionId, plan.Exclusions,
-                    IncludeFullPathsInAudit: _settings.IncludeFullPathsInAudit))));
+                    IncludeFullPathsInAudit: _settings.IncludeFullPathsInAudit, ExpectedItemCount: plan.ItemCount))));
         }
         if (withWinSxS) { dismIdx = jobs.Count; jobs.Add(new(WcCapability.ComponentCleanup, "{}")); }
         if (flushDns) { dnsIdx = jobs.Count; jobs.Add(new(WcCapability.FlushDns, "{}")); }
@@ -590,7 +590,12 @@ public sealed partial class MainForm
                 LogMaint(Loc.Tr($"[ОТКАЗ] {result.Error}"));
                 return;
             }
-            var dto = JsonSerializer.Deserialize<BrokerJobs.CleanAnalyzeResultDto>(result.ResultJson!)!;
+            var dto = BrokerResponse.Parse<BrokerJobs.CleanAnalyzeResultDto>(result.ResultJson);
+            if (dto is null)
+            {
+                LogMaint(Loc.Tr("[ОШИБКА] ответ агента не разобран."));
+                return;
+            }
             LogMaint(Loc.Tr($"Найдено файлов: {dto.ItemCount}, можно освободить: {Mb(dto.TotalBytes)}."));
             foreach (var t in (dto.RuleTotals ?? []).Take(12))
                 LogMaint(Loc.Tr($"   {Mb(t.Bytes),10}  {CatalogText.Title(t.RuleId, t.Title)} ({t.Files} файлов)"));
@@ -617,7 +622,8 @@ public sealed partial class MainForm
         LogMaint(Loc.Tr("Сжатие хранилища WinSxS (DISM) через брокер..."));
         var result = RunBroker(new BrokerJobRunner.JobRequest(WcCapability.ComponentCleanup, "{}"));
         if (!result.HasResultReceipt) { LogMaint(Loc.Tr($"[ОТКАЗ] {result.Error}")); return; }
-        var dto = JsonSerializer.Deserialize<BrokerJobs.SimpleResultDto>(result.ResultJson!)!;
+        var dto = BrokerResponse.Parse<BrokerJobs.SimpleResultDto>(result.ResultJson);
+        if (dto is null) { LogMaint(Loc.Tr("[ОШИБКА] ответ агента не разобран.")); return; }
         LogMaint(dto.Detail);
         if (dto.Ok) NoteMaintenanceDone(Loc.Tr("сжатие WinSxS"));
     }
@@ -627,7 +633,8 @@ public sealed partial class MainForm
         LogMaint(Loc.Tr("Сброс кэша DNS через брокер..."));
         var result = RunBroker(new BrokerJobRunner.JobRequest(WcCapability.FlushDns, "{}"));
         if (!result.Ok) { LogMaint(Loc.Tr($"[ОТКАЗ] {result.Error}")); return; }
-        var dto = JsonSerializer.Deserialize<BrokerJobs.SimpleResultDto>(result.ResultJson!)!;
+        var dto = BrokerResponse.Parse<BrokerJobs.SimpleResultDto>(result.ResultJson);
+        if (dto is null) { LogMaint(Loc.Tr("[ОШИБКА] ответ агента не разобран.")); return; }
         LogMaint(dto.Detail);
         if (dto.Ok) NoteMaintenanceDone(Loc.Tr("сброс DNS"));
     }

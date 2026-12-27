@@ -27,6 +27,8 @@
   <ItemGroup>
     <ProjectReference Include="..\Wc.Core\Wc.Core.csproj" />
     <PackageReference Include="Microsoft.WindowsPackageManager.ComInterop" Version="1.29.380" />
+    <!-- WinGet native/COM projection package intentionally carries legacy TFMs; native assets are
+         selected explicitly by RID below and tested on Win10/11 x64. Keep paired version with ComInterop. -->
     <PackageReference Include="Microsoft.WindowsPackageManager.InProcCom" Version="1.29.380"
                       GeneratePathProperty="true" IncludeAssets="none" NoWarn="NU1701" />
   </ItemGroup>
