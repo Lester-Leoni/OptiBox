@@ -115,6 +115,12 @@ public sealed partial class MainForm
             var visible = _widget is { Visible: true };
             _chkWidget.Checked = visible || _settings.Widget.Enabled;
             _trayWidget.Checked = visible;
+            if (_widgetToggleBtn is not null)
+            {
+                _widgetToggleBtn.Visible = _settings.FeatureFlags.EnableWidget;
+                _widgetToggleBtn.Accent = visible;
+                _widgetToggleBtn.Invalidate();
+            }
         }
         finally { _syncingWidgetUi = false; }
     }
@@ -142,6 +148,12 @@ public sealed partial class MainForm
                 ShowFromTray();
                 Activate();
             };
+            _widget.SystemRequested += () =>
+            {
+                ShowFromTray();
+                NavigateTo(_pageDashboard!, runEnterHook: true);
+                Activate();
+            };
             _widget.SettingsChanged += next =>
             {
                 _settings.Widget = next.Normalized();
@@ -163,8 +175,15 @@ public sealed partial class MainForm
                 catch { /* widget must never fail on notification plumbing */ }
             };
             _widget.FormClosed += (_, _) => SyncWidgetUi();
+            _widget.CloseRequested += () =>
+            {
+                SetWidgetEnabled(false);
+                if (!Visible && !_busy && !_focusSessionActive && !_settings.MinimizeToTray)
+                    ExitFromTray();
+            };
             _widget.PlaceAt(_settings.Widget.X, _settings.Widget.Y);
         }
+        _widget.ApplyTheme();
         _widget.ApplySettings(_settings.Widget);
         _widget.Show();
         _widget.BringToFront();

@@ -99,46 +99,50 @@ public sealed partial class MainForm
         {
             Dock = DockStyle.Fill,
             Margin = new Padding(6),
-            BackColor = UiTheme.Ink, BorderColor = UiTheme.Ink, FoldedCorner = true,
-            Padding = new Padding(Px(18), Px(14), Px(36), Px(14)),
+            BackColor = UiTheme.Panel, BorderColor = UiTheme.SubtleBorder,
+            Padding = new Padding(Px(16), Px(14), Px(16), Px(14)),
         };
         var layout = new TableLayoutPanel
         {
-            Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, BackColor = UiTheme.Ink,
+            Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, BackColor = UiTheme.Panel,
             Margin = Padding.Empty,
         };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 46));
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 54));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         var free = Loc.Tr($"Свободно {ByteSize.Format(volume.FreeBytes)} из {ByteSize.Format(volume.TotalBytes)}");
-        var gauge = new WcDiskGauge(ByteSize.Format(volume.FreeBytes),
-            volume.TotalBytes > 0 ? Math.Clamp(volume.FreeBytes / (double)volume.TotalBytes, 0, 1) : 0)
+        var usedPct = volume.TotalBytes > 0 ? Math.Clamp(volume.UsedPercent, 0, 100) : 0;
+        var gauge = new WcRingGauge
         {
             Dock = DockStyle.Fill, Margin = Padding.Empty,
+            BackColor = UiTheme.Panel,
+            RingStyle = WcRingStyle.Arc240,
+            FillColor = usedPct >= 90 ? UiTheme.Danger : usedPct >= 75 ? UiTheme.Warning : UiTheme.Accent,
             MinimumSize = new Size(0, Px(136)),
             AccessibleName = free, AccessibleRole = AccessibleRole.Graphic,
         };
+        gauge.SetValue(usedPct, $"{usedPct}%", ByteSize.Format(volume.FreeBytes));
         layout.Controls.Add(gauge, 0, 0);
         var details = new TableLayoutPanel
         {
             ColumnCount = 1, AutoSize = true, Anchor = AnchorStyles.Left | AnchorStyles.Right,
-            BackColor = UiTheme.Ink, Margin = new Padding(Px(10), 0, 0, 0),
+            BackColor = UiTheme.Panel, Margin = new Padding(Px(10), 0, 0, 0),
         };
         details.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         details.Controls.Add(new Label
         {
             Text = VolumeName(volume), AutoSize = true, UseMnemonic = false, Dock = DockStyle.Fill,
-            Font = UiTheme.CardValue, ForeColor = UiTheme.InkText, Margin = new Padding(0, 0, 0, 4),
+            Font = UiTheme.CardValue, ForeColor = UiTheme.Text, Margin = new Padding(0, 0, 0, 4),
         });
         details.Controls.Add(new Label
         {
             Text = free, AutoSize = true, UseMnemonic = false, Dock = DockStyle.Fill,
-            ForeColor = UiTheme.InkMuted, Margin = new Padding(0, 0, 0, 3),
+            ForeColor = UiTheme.Muted, Margin = new Padding(0, 0, 0, 3),
         });
         details.Controls.Add(new Label
         {
             Text = Loc.Tr($"Занято {volume.UsedPercent}%"), AutoSize = true, UseMnemonic = false,
-            ForeColor = UiTheme.InkMuted, Margin = new Padding(0, 0, 0, 10),
+            Font = UiTheme.Mono, ForeColor = UiTheme.Muted, Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 10),
         });
         var open = MakeVolumeAction(volume, accent: true);
         open.Anchor = AnchorStyles.Left;

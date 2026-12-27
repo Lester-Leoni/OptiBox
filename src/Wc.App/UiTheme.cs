@@ -59,77 +59,110 @@ public static class UiTheme
         control.Invalidate();
     }
 
-    // ---- palette ----
-    private static readonly ThemeColor BgColor = new(0xF4EFE8, 0x1C191F);
+    // ---- Obsidian Telemetry (Dark) / Daylight Precision (Light) palette ----
+    // Every ThemeColor light/dark pair MUST be distinct (ThemeColors dictionary keys).
+    private static readonly ThemeColor BgColor = new(0xF4F6FA, 0x0B0D12);
     public static Color Bg => BgColor.Value;
-    private static readonly ThemeColor PanelColor = new(0xFFFBF6, 0x2E2932);
+    private static readonly ThemeColor PanelColor = new(0xFFFFFF, 0x12161F);
     public static Color Panel => PanelColor.Value;
-    private static readonly ThemeColor SurfaceColor = new(0xFFFDFA, 0x25212A);
+    private static readonly ThemeColor SurfaceColor = new(0xF7F9FC, 0x0F131B);
     public static Color Surface => SurfaceColor.Value;
-    private static readonly ThemeColor SurfaceHoverColor = new(0xEDE6DF, 0x35303B);
+    private static readonly ThemeColor SurfaceHoverColor = new(0xECEFF5, 0x1A202E);
     public static Color SurfaceHover => SurfaceHoverColor.Value;
-    private static readonly ThemeColor AlternateRowColor = new(0xF8F4EF, 0x2B2530);
+    private static readonly ThemeColor AlternateRowColor = new(0xF3F6FA, 0x10141D);
     public static Color AlternateRow => AlternateRowColor.Value;
-    private static readonly ThemeColor ButtonColor = new(0xEAE3DB, 0x393242);
+    private static readonly ThemeColor ButtonColor = new(0xE8EDF4, 0x181E2B);
     public static Color Button => ButtonColor.Value;
-    private static readonly ThemeColor ButtonHoverColor = new(0xE1D8CF, 0x493E53);
+    private static readonly ThemeColor ButtonHoverColor = new(0xDCE4EF, 0x232B3D);
     public static Color ButtonHover => ButtonHoverColor.Value;
-    private static readonly ThemeColor ActiveSectionColor = new(0xE6DCF8, 0x413553);
+    private static readonly ThemeColor ActiveSectionColor = new(0xE0F2FE, 0x132638);
     public static Color ActiveSection => ActiveSectionColor.Value;
-    private static readonly ThemeColor AccentColor = new(0x563F7F, 0xD7BEF7);
+    private static readonly ThemeColor AccentColor = new(0x0369A1, 0x38BDF8);
     public static Color Accent => AccentColor.Value;
-    private static readonly ThemeColor AccentHoverColor = new(0x694E93, 0xE6D2FC);
+    private static readonly ThemeColor AccentHoverColor = new(0x0284C7, 0x60CFFF);
     public static Color AccentHover => AccentHoverColor.Value;
     public static Color AccentText => IsDark ? PastelText : InkText;
-    private static readonly ThemeColor TextColor = new(0x262129, 0xF5EEF7);
+    private static readonly ThemeColor TextColor = new(0x0F172A, 0xF1F5F9);
     public static Color Text => TextColor.Value;
-    private static readonly ThemeColor MutedColor = new(0x615660, 0xC5B8CB);
+    private static readonly ThemeColor MutedColor = new(0x475569, 0x94A3B8);
     public static Color Muted => MutedColor.Value;
-    private static readonly ThemeColor SuccessColor = new(0x236950, 0xA8DFC4);
+    private static readonly ThemeColor SuccessColor = new(0x047857, 0x34D399);
     public static Color Success => SuccessColor.Value;
-    private static readonly ThemeColor WarningColor = new(0x855019, 0xEDC989);
+    private static readonly ThemeColor WarningColor = new(0xB45309, 0xF59E0B);
     public static Color Warning => WarningColor.Value;
-    private static readonly ThemeColor DangerColor = new(0x993748, 0xF7AFBD);
+    private static readonly ThemeColor DangerColor = new(0xBE123C, 0xFB7185);
     public static Color Danger => DangerColor.Value;
-    private static readonly ThemeColor BorderColor = new(0x8E7A89, 0x917F97);
+    private static readonly ThemeColor BorderColor = new(0x64748B, 0x6B7A90);
     public static Color Border => BorderColor.Value;
-    private static readonly ThemeColor SubtleBorderColor = new(0xDACFC8, 0x473C4D);
+    private static readonly ThemeColor SubtleBorderColor = new(0xDCE3EC, 0x252C3B);
     public static Color SubtleBorder => SubtleBorderColor.Value;
-    private static readonly ThemeColor SidebarColor = new(0xEBE4DC, 0x242028);
+    private static readonly ThemeColor SidebarColor = new(0xEDF0F6, 0x0F1219);
     public static Color Sidebar => SidebarColor.Value;
-    private static readonly ThemeColor InkColor = new(0x25222A, 0x2B2631);
+    private static readonly ThemeColor InkColor = new(0x111827, 0x161B26);
     public static Color Ink => InkColor.Value;
-    public static readonly Color InkHover = Color.FromArgb(54, 48, 61);
-    public static readonly Color InkMuted = Color.FromArgb(215, 205, 218);
-    public static readonly Color InkTrack = Color.FromArgb(78, 68, 84);
-    public static readonly Color Fold = Color.FromArgb(69, 59, 78);
-    public static readonly Color Lavender = Color.FromArgb(218, 201, 249);
-    public static readonly Color LavenderHover = Color.FromArgb(232, 217, 255);
-    public static readonly Color Mint = Color.FromArgb(192, 235, 217);
-    public static readonly Color Peach = Color.FromArgb(255, 213, 189);
-    public static readonly Color Rose = Color.FromArgb(247, 206, 219);
-    public static readonly Color Butter = Color.FromArgb(249, 226, 167);
-    private static readonly ThemeColor DisabledTextColor = new(0x73686F, 0x9A8CA0);
+    public static readonly Color InkHover = Color.FromArgb(30, 41, 59);
+    public static readonly Color InkMuted = Color.FromArgb(203, 213, 225);
+    public static readonly Color InkTrack = Color.FromArgb(44, 55, 74);
+    public static readonly Color Fold = Color.FromArgb(38, 49, 66);
+    // Semantic soft pills (kept under legacy names for broad caller/test compatibility)
+    public static readonly Color Lavender = Color.FromArgb(125, 211, 252);   // soft cyan pill (#7DD3FC)
+    public static readonly Color LavenderHover = Color.FromArgb(186, 230, 253);
+    public static readonly Color Mint = Color.FromArgb(167, 243, 208);       // soft emerald (#A7F3D0)
+    public static readonly Color Peach = Color.FromArgb(253, 230, 138);      // soft amber (#FDE68A)
+    public static readonly Color Rose = Color.FromArgb(254, 205, 211);       // soft rose (#FECDD3)
+    public static readonly Color Butter = Color.FromArgb(253, 224, 71);      // amber tint (#FDE047)
+    private static readonly ThemeColor DisabledTextColor = new(0x7A889A, 0x5B6678);
     public static Color DisabledText => DisabledTextColor.Value;
-    public static readonly Color PastelText = Color.FromArgb(39, 32, 46);
-    public static readonly Color InkText = Color.FromArgb(255, 252, 250);
-    public static readonly Color CheckMark = Color.FromArgb(74, 48, 110);
+    public static readonly Color PastelText = Color.FromArgb(11, 18, 32);
+    public static readonly Color InkText = Color.FromArgb(248, 250, 252);
+    public static readonly Color CheckMark = Color.FromArgb(6, 19, 30);
+
+    // ---- unified radii (logical 96-DPI pixels) ----
+    public const int RadiusChip = 8;
+    public const int RadiusControl = 10;
+    public const int RadiusCard = 14;
+    public const int RadiusHero = 16;
+    public const int RadiusWidget = 18;
+
+    /// <summary>Subtle 1px edge-lit highlight border for elevated dark/light cards.</summary>
+    public static Color EdgeHighlight => IsDark ? Color.FromArgb(24, 255, 255, 255) : Color.FromArgb(20, 15, 23, 42);
 
     // ---- cached fonts (never recreate per OnPaint) ----
-    public static Font Body { get; } = new("Segoe UI", 9.5f);
-    public static Font BodyBold { get; } = new("Segoe UI", 9.5f, FontStyle.Bold);
-    public static Font ButtonFont { get; } = new("Segoe UI", 9.25f);
-    public static Font ButtonAccentFont { get; } = new("Segoe UI", 9.25f, FontStyle.Bold);
-    public static Font Heading { get; } = new("Segoe UI", 20f, FontStyle.Bold);
-    public static Font Brand { get; } = new("Segoe UI", 16f, FontStyle.Bold);
-    public static Font SectionHeading { get; } = new("Segoe UI", 10.5f, FontStyle.Bold);
-    public static Font Title { get; } = new("Segoe UI", 13f, FontStyle.Bold);
-    public static Font Small { get; } = new("Segoe UI", 8.5f);
-    public static Font Badge { get; } = new("Segoe UI", 7.75f, FontStyle.Bold);
-    public static Font Mono { get; } = new("Consolas", 9f);
-    public static Font CardValue { get; } = new("Segoe UI", 14.5f, FontStyle.Bold);
-    public static Font Display { get; } = new("Segoe UI", 26f, FontStyle.Bold);
-    public static Font GaugeValue { get; } = new("Segoe UI", 24f, FontStyle.Bold);
+    private static readonly string UiTextFamily = ResolveFont("Segoe UI Variable Text", "Segoe UI");
+    private static readonly string UiDisplayFamily = ResolveFont("Segoe UI Variable Display", UiTextFamily);
+    private static readonly string UiMonoFamily = ResolveFont("Cascadia Mono", "Consolas");
+
+    private static string ResolveFont(string preferred, string fallback)
+    {
+        try
+        {
+            if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000) || preferred == "Cascadia Mono")
+            {
+                using var families = new System.Drawing.Text.InstalledFontCollection();
+                foreach (var f in families.Families)
+                    if (string.Equals(f.Name, preferred, StringComparison.OrdinalIgnoreCase))
+                        return preferred;
+            }
+        }
+        catch { /* fallback below */ }
+        return fallback;
+    }
+
+    public static Font Body { get; } = new(UiTextFamily, 9.5f);
+    public static Font BodyBold { get; } = new(UiTextFamily, 9.5f, FontStyle.Bold);
+    public static Font ButtonFont { get; } = new(UiTextFamily, 9.25f);
+    public static Font ButtonAccentFont { get; } = new(UiTextFamily, 9.25f, FontStyle.Bold);
+    public static Font Heading { get; } = new(UiDisplayFamily, 20f, FontStyle.Bold);
+    public static Font Brand { get; } = new(UiDisplayFamily, 15.5f, FontStyle.Bold);
+    public static Font SectionHeading { get; } = new(UiDisplayFamily, 10.5f, FontStyle.Bold);
+    public static Font Title { get; } = new(UiDisplayFamily, 13f, FontStyle.Bold);
+    public static Font Small { get; } = new(UiTextFamily, 8.25f);
+    public static Font Badge { get; } = new(UiTextFamily, 7.5f, FontStyle.Bold);
+    public static Font Mono { get; } = new(UiMonoFamily, 8.75f);
+    public static Font MonoBold { get; } = new(UiMonoFamily, 9f, FontStyle.Bold);
+    public static Font CardValue { get; } = new(UiDisplayFamily, 14.5f, FontStyle.Bold);
+    public static Font Display { get; } = new(UiDisplayFamily, 26f, FontStyle.Bold);
+    public static Font GaugeValue { get; } = new(UiDisplayFamily, 22f, FontStyle.Bold);
 
     // ---- control helpers ----
 
@@ -444,6 +477,9 @@ public static class UiTheme
             DwmSetWindowAttribute(f.Handle, DwmwaUseImmersiveDarkMode, ref dark, sizeof(int));
             DwmSetWindowAttribute(f.Handle, DwmwaCaptionColor, ref caption, sizeof(int));
             DwmSetWindowAttribute(f.Handle, DwmwaTextColor, ref text, sizeof(int));
+            WindowBackdrop.ApplyRoundedCorners(f);
+            if (f.FormBorderStyle != FormBorderStyle.None)
+                WindowBackdrop.ApplyMica(f, enable: true);
         }
         catch { /* older Windows */ }
     }

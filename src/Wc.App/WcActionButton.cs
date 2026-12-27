@@ -43,17 +43,17 @@ internal sealed class WcActionButton : Button
 
         var onInk = background == UiTheme.Ink;
         var fill = !Enabled ? (onInk ? UiTheme.InkHover : UiTheme.SurfaceHover)
-            : Accent ? (_hover && !_pressed ? UiTheme.LavenderHover : UiTheme.Lavender)
+            : Accent ? (_hover && !_pressed ? UiTheme.AccentHover : UiTheme.Accent)
             : onInk ? (_hover && !_pressed ? UiTheme.InkTrack : UiTheme.InkHover)
-            : _hover && !_pressed ? UiTheme.ButtonHover : UiTheme.Panel;
+            : _hover && !_pressed ? UiTheme.ButtonHover : UiTheme.Button;
         var color = !Enabled ? (onInk ? UiTheme.InkMuted : UiTheme.DisabledText)
-            : Accent ? UiTheme.PastelText : onInk ? UiTheme.InkText : UiTheme.Text;
+            : Accent ? UiTheme.AccentText : onInk ? UiTheme.InkText : UiTheme.Text;
         var border = Focused ? (Accent ? UiTheme.CheckMark : onInk ? UiTheme.Mint : UiTheme.Accent)
-            : !Accent && Enabled ? (onInk ? UiTheme.InkTrack : UiTheme.Border) : (Color?)null;
+            : !Accent && Enabled ? (onInk ? UiTheme.InkTrack : _hover ? UiTheme.Border : UiTheme.SubtleBorder) : (Color?)null;
         var inset = Focused ? Px(2) : 1;
         var bounds = Rectangle.Inflate(ClientRectangle, -inset, -inset);
         if (bounds.Width <= 0 || bounds.Height <= 0) return;
-        UiTheme.FillRoundedRect(g, bounds, bounds.Height / 2, fill, border, Focused ? Px(2) : 1);
+        UiTheme.FillRoundedRect(g, bounds, Px(UiTheme.RadiusControl), fill, border, Focused ? Px(2) : 1);
 
         var iconSize = IconKind == WcIconKind.None ? 0 : Px(16);
         var gap = iconSize == 0 ? 0 : Px(8);

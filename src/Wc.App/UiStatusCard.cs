@@ -57,8 +57,12 @@ public sealed class UiStatusCard : Button
 
         int Px(int value) => LogicalToDeviceUnits(value);
         var bounds = Rectangle.Inflate(ClientRectangle, -1, -1);
-        UiTheme.FillRoundedRect(g, bounds, Px(18), _hover ? UiTheme.SurfaceHover : UiTheme.Panel,
-            Focused ? UiTheme.Accent : UiTheme.SubtleBorder, Focused ? Px(2) : 1);
+        var radius = Px(UiTheme.RadiusCard);
+        UiTheme.FillRoundedRect(g, bounds, radius, _hover ? UiTheme.SurfaceHover : UiTheme.Panel,
+            Focused ? UiTheme.Accent : _hover ? UiTheme.Border : UiTheme.SubtleBorder, Focused ? Px(2) : 1);
+        if (!Focused && !_hover && bounds.Width > 8 && bounds.Height > 8)
+            UiTheme.FillRoundedRect(g, Rectangle.Inflate(bounds, -1, -1), Math.Max(4, radius - 1),
+                Color.Transparent, UiTheme.EdgeHighlight);
 
         var dot = UiTheme.CurrentColor(Dot);
         var tone = dot == UiTheme.Success ? UiTheme.Mint : dot == UiTheme.Warning ? UiTheme.Butter

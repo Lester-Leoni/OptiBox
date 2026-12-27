@@ -172,8 +172,8 @@ public sealed class WcComboBox : ComboBox
             using (var bg = new SolidBrush(UiTheme.Panel)) g.FillRectangle(bg, r);
 
             var active = Enabled && (Focused || DroppedDown);
-            var border = !Enabled ? UiTheme.Button : active ? UiTheme.Accent : UiTheme.Border;
-            UiTheme.FillRoundedRect(g, r, 6, UiTheme.Surface, border);
+            var border = !Enabled ? UiTheme.Button : active ? UiTheme.Accent : UiTheme.SubtleBorder;
+            UiTheme.FillRoundedRect(g, r, LogicalToDeviceUnits(UiTheme.RadiusControl), UiTheme.Surface, border);
 
             TextRenderer.DrawText(g, Text ?? string.Empty, Font,
                 new Rectangle(10, 0, Math.Max(0, r.Width - ArrowWidth - 10), r.Height),
@@ -266,21 +266,22 @@ public sealed class WcNavButton : Control
         if (Width < 8 || Height < 8) return;
         var inset = LogicalToDeviceUnits(2);
         var bounds = Rectangle.Inflate(ClientRectangle, -inset, -inset);
-        var bg = _active ? UiTheme.ActiveSection : _hover ? UiTheme.Panel : canvas;
-        UiTheme.FillRoundedRect(g, bounds, LogicalToDeviceUnits(14), bg,
+        var radius = LogicalToDeviceUnits(UiTheme.RadiusControl);
+        var bg = _active ? UiTheme.ActiveSection : _hover ? UiTheme.SurfaceHover : canvas;
+        UiTheme.FillRoundedRect(g, bounds, radius, bg,
             Focused ? UiTheme.Accent : null, LogicalToDeviceUnits(2));
 
-        // A narrow marker and heavier type distinguish selection from hover and focus.
+        // Crisp 2.5px left accent marker + bold label for active navigation item.
         if (_active)
         {
-            var marker = new Rectangle(bounds.Left + LogicalToDeviceUnits(6), Height / 2 - LogicalToDeviceUnits(7),
-                LogicalToDeviceUnits(3), LogicalToDeviceUnits(14));
-            UiTheme.FillRoundedRect(g, marker, LogicalToDeviceUnits(2), UiTheme.Accent);
+            var marker = new Rectangle(bounds.Left + LogicalToDeviceUnits(4), Height / 2 - LogicalToDeviceUnits(8),
+                Math.Max(2, LogicalToDeviceUnits(3)), LogicalToDeviceUnits(16));
+            UiTheme.FillRoundedRect(g, marker, LogicalToDeviceUnits(1), UiTheme.Accent);
         }
-        var iconSize = LogicalToDeviceUnits(17);
-        var iconX = bounds.X + LogicalToDeviceUnits(15);
+        var iconSize = LogicalToDeviceUnits(16);
+        var iconX = bounds.X + LogicalToDeviceUnits(14);
         var iconY = bounds.Y + (bounds.Height - iconSize) / 2;
-        WcIcons.Draw(g, IconKind, new Rectangle(iconX, iconY, iconSize, iconSize), UiTheme.Accent);
+        WcIcons.Draw(g, IconKind, new Rectangle(iconX, iconY, iconSize, iconSize), _active ? UiTheme.Accent : UiTheme.Muted);
 
         var textLeft = iconX + iconSize + LogicalToDeviceUnits(10);
         var textRect = new Rectangle(textLeft, bounds.Y, Math.Max(10, bounds.Right - textLeft - LogicalToDeviceUnits(8)), bounds.Height);
@@ -690,7 +691,8 @@ public sealed class WcSearchBox : Panel
         g.Clear(Parent?.BackColor ?? UiTheme.Bg);
         g.SmoothingMode = SmoothingMode.AntiAlias;
         var active = Input.Focused;
-        UiTheme.FillRoundedRect(g, ClientRectangle, 6, UiTheme.Surface, active ? UiTheme.Accent : UiTheme.Border);
+        var radius = LogicalToDeviceUnits(UiTheme.RadiusControl);
+        UiTheme.FillRoundedRect(g, ClientRectangle, radius, UiTheme.Surface, active ? UiTheme.Accent : UiTheme.SubtleBorder);
         var k = (DeviceDpi > 0 ? DeviceDpi : 96) / 96f;
         var sz = (int)Math.Round(16 * k);
         WcIcons.Draw(g, WcIconKind.Search, new Rectangle(11, (Height - sz) / 2, sz, sz),
@@ -826,35 +828,11 @@ public class WcSurfaceCard : Panel
         g.Clear(canvas);
         g.SmoothingMode = SmoothingMode.AntiAlias;
 
-        var radius = LogicalToDeviceUnits(FoldedCorner ? 30 : 18);
-        var fold = LogicalToDeviceUnits(44);
-        if (FoldedCorner && Width > 3 * fold && Height > 2 * fold)
-        {
-            var right = Width - 1;
-            var bottom = Height - 1;
-            var diameter = radius * 2;
-            var start = new Point(right - fold, 0);
-            var end = new Point(right, fold);
-            using var silhouette = new GraphicsPath();
-            silhouette.AddArc(0, 0, diameter, diameter, 180, 90);
-            silhouette.AddLine(new Point(radius, 0), start);
-            silhouette.AddLine(start, end);
-            silhouette.AddArc(right - diameter, bottom - diameter, diameter, diameter, 0, 90);
-            silhouette.AddArc(0, bottom - diameter, diameter, diameter, 90, 90);
-            silhouette.CloseFigure();
-            using var fill = new SolidBrush(BackColor);
-            g.FillPath(fill, silhouette);
-            using var paper = new SolidBrush(UiTheme.Fold);
-            using var flap = new GraphicsPath();
-            flap.AddBezier(start, new Point(start.X + fold / 9, fold * 3 / 4),
-                new Point(start.X + fold / 4, fold * 8 / 9), end);
-            flap.CloseFigure();
-            g.FillPath(paper, flap);
-        }
-        else
-        {
-            UiTheme.FillRoundedRect(g, ClientRectangle, radius, BackColor, UiTheme.CurrentColor(BorderColor));
-        }
+        var radius = LogicalToDeviceUnits(UiTheme.RadiusCard);
+        UiTheme.FillRoundedRect(g, ClientRectangle, radius, BackColor, UiTheme.CurrentColor(BorderColor));
+        if (ClientRectangle.Width > 8 && ClientRectangle.Height > 8)
+            UiTheme.FillRoundedRect(g, Rectangle.Inflate(ClientRectangle, -1, -1), Math.Max(4, radius - 1),
+                Color.Transparent, UiTheme.EdgeHighlight);
         if (LeftAccentColor is { } ac)
         {
             var inset = LogicalToDeviceUnits(18);
@@ -986,5 +964,80 @@ internal static class WcGridHelper
             if (cmp != 0) return cmp;
         }
         return 0;
+    }
+}
+
+/// <summary>Left-aligned Raycast-style command palette trigger pill with right Ctrl+K chip.</summary>
+internal sealed class WcCommandTrigger : Control
+{
+    private bool _hover;
+
+    public WcCommandTrigger()
+    {
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
+                 ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw |
+                 ControlStyles.Selectable, true);
+        Cursor = Cursors.Hand;
+        TabStop = true;
+        AccessibleRole = AccessibleRole.PushButton;
+        AccessibleName = Loc.Tr("Командная палитра");
+        BackColor = UiTheme.Surface;
+        ForeColor = UiTheme.Muted;
+        Font = UiTheme.Body;
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.Clear(Parent?.BackColor ?? UiTheme.Bg);
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        if (Width < 16 || Height < 16) return;
+
+        var radius = LogicalToDeviceUnits(UiTheme.RadiusControl);
+        var bounds = Rectangle.Inflate(ClientRectangle, -1, -1);
+        UiTheme.FillRoundedRect(g, bounds, radius,
+            _hover ? UiTheme.SurfaceHover : UiTheme.Surface,
+            Focused ? UiTheme.Accent : _hover ? UiTheme.Border : UiTheme.SubtleBorder,
+            Focused ? 2f : 1f);
+
+        var padX = LogicalToDeviceUnits(12);
+        var iconSz = LogicalToDeviceUnits(15);
+        WcIcons.Draw(g, WcIconKind.Search,
+            new Rectangle(padX, (Height - iconSz) / 2, iconSz, iconSz),
+            _hover || Focused ? UiTheme.Accent : UiTheme.Muted);
+
+        const string chipText = "Ctrl+K";
+        var chipW = TextRenderer.MeasureText(g, chipText, UiTheme.Mono,
+            new Size(int.MaxValue, int.MaxValue), TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width + 14;
+        var chipH = LogicalToDeviceUnits(22);
+        var chipRect = new Rectangle(Math.Max(padX + iconSz + 24, Width - padX - chipW), (Height - chipH) / 2, chipW, chipH);
+        if (chipRect.Right < Width - 2)
+        {
+            UiTheme.FillRoundedRect(g, chipRect, 6, UiTheme.Button, UiTheme.SubtleBorder);
+            TextRenderer.DrawText(g, chipText, UiTheme.Mono, chipRect, UiTheme.Muted,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
+        }
+
+        var textX = padX + iconSz + LogicalToDeviceUnits(10);
+        var textW = Math.Max(0, chipRect.Left - textX - 8);
+        if (textW > 8)
+            TextRenderer.DrawText(g, Loc.Tr("Команда, правило или процесс…"), UiTheme.Body,
+                new Rectangle(textX, 0, textW, Height), UiTheme.Muted,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine |
+                TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+    }
+
+    protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
+    protected override void OnMouseLeave(EventArgs e) { _hover = false; Invalidate(); base.OnMouseLeave(e); }
+    protected override void OnGotFocus(EventArgs e) { Invalidate(); base.OnGotFocus(e); }
+    protected override void OnLostFocus(EventArgs e) { Invalidate(); base.OnLostFocus(e); }
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        if (e.Modifiers == Keys.None && e.KeyCode is Keys.Enter or Keys.Space)
+        {
+            e.SuppressKeyPress = true;
+            OnClick(EventArgs.Empty);
+        }
+        base.OnKeyDown(e);
     }
 }

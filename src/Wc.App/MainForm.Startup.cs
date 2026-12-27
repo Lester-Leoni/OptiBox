@@ -80,7 +80,11 @@ public sealed partial class MainForm
                 Loc.Tr("Все источники")
             ]);
             _kind.SelectedIndex = 0;
+            _kind.Anchor = AnchorStyles.Left;
+            _kind.Margin = new Padding(0, 8, 8, 3);
             _search.Width = 220;
+            _search.Anchor = AnchorStyles.Left;
+            _search.Margin = new Padding(0, 3, 8, 3);
             _search.Input.MaxLength = 240;
             _cancel.Visible = false;
             var row = MakeButtonRow(_search, _kind, _readButton, _cancel);
@@ -109,7 +113,12 @@ public sealed partial class MainForm
             AddColumn(Loc.Tr("Когда"), 19, 104);
             AddColumn(Loc.Tr("Настройка"), 19, 116);
             AddColumn(Loc.Tr("Сейчас"), 14, 92);
-            _list.RowTemplate.Height = Math.Max(32, UiTheme.Body.Height + 14);
+            _list.RowTemplate.Height = Math.Max(34, UiTheme.Body.Height + 16);
+            _list.CellToolTipTextNeeded += (_, e) =>
+            {
+                if (e.ColumnIndex == 0 && (uint)e.RowIndex < (uint)_shown.Length && _shown[e.RowIndex].Target is null)
+                    e.ToolTipText = Loc.Tr("Системный компонент — только просмотр");
+            };
             ApplyTableTheme();
             UiTheme.ApplyDarkScrollbars(_list);
             _list.BackColorChanged += (_, _) => ApplyTableTheme();

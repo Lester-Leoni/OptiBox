@@ -127,16 +127,30 @@ public sealed partial class MainForm
         return card;
     }
 
+    private int _dnsRefreshSeq;
+    private int _hostsRefreshSeq;
+
     private void RefreshDnsAdapters()
     {
-        if (_dnsAdapterBox is null) return;
-        _dnsAdapters = DnsService.ListAdapters().ToArray();
-        _dnsAdapterBox.Items.Clear();
-        foreach (var a in _dnsAdapters)
-            _dnsAdapterBox.Items.Add($"{a.Name} ({a.Description})");
-        if (_dnsAdapters.Length > 0) _dnsAdapterBox.SelectedIndex = 0;
-        else _dnsCurrentLabel.Text = Loc.Tr("Активные сетевые адаптеры не найдены.");
-        UpdateSelectedAdapterLabel();
+        if (_dnsAdapterBox is null || IsDisposed || Disposing) return;
+        var seq = Interlocked.Increment(ref _dnsRefreshSeq);
+        _dnsCurrentLabel.Text = Loc.Tr("Обновляем сетевые адаптеры…");
+        _ = Task.Run(() => DnsService.ListAdapters().ToArray()).ContinueWith(t =>
+        {
+            if (IsDisposed || Disposing || seq != Volatile.Read(ref _dnsRefreshSeq)) return;
+            if (t.IsFaulted)
+            {
+                _dnsCurrentLabel.Text = Loc.Tr("Не удалось прочитать сетевые адаптеры.");
+                return;
+            }
+            _dnsAdapters = t.Result;
+            _dnsAdapterBox.Items.Clear();
+            foreach (var a in _dnsAdapters)
+                _dnsAdapterBox.Items.Add($"{a.Name} ({a.Description})");
+            if (_dnsAdapters.Length > 0) _dnsAdapterBox.SelectedIndex = 0;
+            else _dnsCurrentLabel.Text = Loc.Tr("Активные сетевые адаптеры не найдены.");
+            UpdateSelectedAdapterLabel();
+        }, TaskScheduler.FromCurrentSynchronizationContext());
     }
 
     private void UpdateSelectedAdapterLabel()
@@ -269,14 +283,24 @@ public sealed partial class MainForm
 
     private void RefreshHostsList()
     {
-        if (_hostsGrid is null) return;
-        var (_, entries, error) = HostsService.Read();
-        _hostsEntries = entries.ToArray();
-        _hostsGrid.RowCount = _hostsEntries.Length;
-        _hostsGrid.Invalidate();
-        _hostsStatus.Text = error is not null
-            ? Loc.Tr($"Ошибка чтения hosts: {error}")
-            : Loc.Tr($"Активных записей в hosts: {_hostsEntries.Length}");
+        if (_hostsGrid is null || IsDisposed || Disposing) return;
+        var seq = Interlocked.Increment(ref _hostsRefreshSeq);
+        _ = Task.Run(() => HostsService.Read()).ContinueWith(t =>
+        {
+            if (IsDisposed || Disposing || seq != Volatile.Read(ref _hostsRefreshSeq)) return;
+            if (t.IsFaulted)
+            {
+                _hostsStatus.Text = Loc.Tr($"Ошибка чтения hosts: {t.Exception?.GetBaseException().Message}");
+                return;
+            }
+            var (_, entries, error) = t.Result;
+            _hostsEntries = entries.ToArray();
+            _hostsGrid.RowCount = _hostsEntries.Length;
+            _hostsGrid.Invalidate();
+            _hostsStatus.Text = error is not null
+                ? Loc.Tr($"Ошибка чтения hosts: {error}")
+                : Loc.Tr($"Активных записей в hosts: {_hostsEntries.Length}");
+        }, TaskScheduler.FromCurrentSynchronizationContext());
     }
 
     private void RunHostsEdit(string question, BrokerJobs.EditHostsPayload payload, Action? onSuccessUi = null)

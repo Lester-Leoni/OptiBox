@@ -39,13 +39,15 @@ public sealed partial class MainForm
             entry.Button.Visible = IsNavPageVisible(entry.Page == _pageHome, entry.Page == _pageSettings, advanced)
                 || (!advanced && (entry.Page == _pageApps || entry.Page == _pageStartup || entry.Page == _pageSystemCenter));
         }
+        foreach (var (header, buttons) in _navGroups)
+            header.Visible = buttons.Any(b => b.Visible);
 
         _advancedMaintenanceButton.Visible = advanced;
         _advancedMaintenanceButton.Text = Loc.Tr("Расширенные инструменты");
         _advancedMaintenanceTools.Visible = false;
         SetSimpleCleanupOpen(false);
         UpdateAdvancedSettingsVisibility(advanced);
-        NavigateTo(MaintenanceLandingPage, runEnterHook: false);
+        NavigateTo(advanced ? _pageDashboard! : _pageHome, runEnterHook: false);
     }
 
     internal enum HomeTask

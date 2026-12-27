@@ -31,8 +31,21 @@ public sealed class SystemLoadWidget : Form
     private Point _dragOffset;
     private Point _downPoint;
     private bool _downOnRam;
+    private bool _downOnCommit;
+    private bool _downOnCpu;
     private bool _hoverRam;
+    private bool _hoverCommit;
+    private bool _hoverCpu;
+    private bool _downOnHide;
+    private bool _hoverHide;
+    private bool _downOnClose;
+    private bool _hoverClose;
+    private string _restoreMode = "compact";
     private Rectangle _ramHitRect;
+    private Rectangle _commitHitRect;
+    private Rectangle _cpuHitRect;
+    private Rectangle _hideHitRect;
+    private Rectangle _closeHitRect;
     private int _tick;
     private bool _hiddenForFullscreen;
     private bool _hideFullscreen = true;
@@ -81,6 +94,8 @@ public sealed class SystemLoadWidget : Form
     public event Action<string>? ModeChanged;
     public event Action<int, int>? PositionChanged;
     public event Action? OpenRequested;
+    public event Action? SystemRequested;
+    public event Action? CloseRequested;
     public event Action<WidgetSettings>? SettingsChanged;
     public event Action<string>? HighMemoryAlert;
 
@@ -128,13 +143,49 @@ public sealed class SystemLoadWidget : Form
         MouseDown += OnMouseDown;
         MouseMove += OnMouseMove;
         MouseUp += OnMouseUp;
-        MouseLeave += (_, _) => { if (_hoverRam) { _hoverRam = false; _toolTip.SetToolTip(this, ""); } };
+        MouseLeave += (_, _) =>
+        {
+            var needRepaint = _hoverHide || _hoverClose || _hoverRam || _hoverCommit || _hoverCpu;
+            _hoverRam = _hoverCommit = _hoverCpu = _hoverHide = _hoverClose = false;
+            Cursor = Cursors.Default;
+            _toolTip.SetToolTip(this, "");
+            if (needRepaint) Invalidate();
+        };
+        ApplyTheme();
         ApplySettings(settings);
+    }
+
+    /// <summary>Synchronizes the floating widget palette whenever the main app toggles Light/Dark mode.</summary>
+    internal void ApplyTheme()
+    {
+        BackColor = UiTheme.Panel;
+        ForeColor = UiTheme.Text;
+        _menu.BackColor = UiTheme.Panel;
+        _menu.ForeColor = UiTheme.Text;
+        _menu.Renderer = new ToolStripProfessionalRenderer(new PulseMenuColors());
+        Invalidate();
+    }
+
+    private sealed class PulseMenuColors : ProfessionalColorTable
+    {
+        public override Color MenuBorder => UiTheme.SubtleBorder;
+        public override Color MenuItemBorder => UiTheme.Accent;
+        public override Color MenuItemSelected => UiTheme.ActiveSection;
+        public override Color MenuStripGradientBegin => UiTheme.Panel;
+        public override Color MenuStripGradientEnd => UiTheme.Panel;
+        public override Color ToolStripDropDownBackground => UiTheme.Panel;
+        public override Color ImageMarginGradientBegin => UiTheme.Panel;
+        public override Color ImageMarginGradientMiddle => UiTheme.Panel;
+        public override Color ImageMarginGradientEnd => UiTheme.Panel;
+        public override Color SeparatorDark => UiTheme.SubtleBorder;
+        public override Color SeparatorLight => UiTheme.Panel;
     }
 
     public void ApplyMode(string mode)
     {
-        Mode = mode is "mini" or "compact" or "expanded" ? mode : "compact";
+        var next = mode is "mini" or "compact" or "expanded" ? mode : "compact";
+        if (next != "mini") _restoreMode = next;
+        Mode = next;
         ApplyModeSize();
         KeepWithinWorkingArea();
         if (Mode != "expanded")
@@ -293,6 +344,7 @@ public sealed class SystemLoadWidget : Form
     {
         base.OnHandleCreated(e);
         RegisterWidgetHotkey();
+        WindowBackdrop.ApplyRoundedCorners(this);
     }
 
     private void RegisterWidgetHotkey()
@@ -328,10 +380,15 @@ public sealed class SystemLoadWidget : Form
     private void OnMouseDown(object? sender, MouseEventArgs e)
     {
         if (e.Button != MouseButtons.Left) return;
+        _downPoint = e.Location;
+        _downOnClose = IsClosePoint(e.Location);
+        _downOnHide = !_downOnClose && IsHidePoint(e.Location);
+        if (_downOnClose || _downOnHide) return;
         _dragging = true;
         _dragOffset = e.Location;
-        _downPoint = e.Location;
         _downOnRam = IsRamPoint(e.Location);
+        _downOnCommit = IsCommitPoint(e.Location);
+        _downOnCpu = IsCpuPoint(e.Location);
         // Never Focus()/Activate() on mouse down: WS_EX_NOACTIVATE keeps foreground focus where it was.
     }
 
@@ -339,11 +396,27 @@ public sealed class SystemLoadWidget : Form
     {
         if (!_dragging)
         {
-            var overRam = IsRamPoint(e.Location);
-            if (overRam != _hoverRam)
+            var overClose = IsClosePoint(e.Location);
+            var overHide = !overClose && IsHidePoint(e.Location);
+            var overRam = !overClose && !overHide && IsRamPoint(e.Location);
+            var overCommit = !overClose && !overHide && !overRam && IsCommitPoint(e.Location);
+            var overCpu = !overClose && !overHide && !overRam && !overCommit && IsCpuPoint(e.Location);
+
+            if (overClose != _hoverClose || overHide != _hoverHide || overRam != _hoverRam || overCommit != _hoverCommit || overCpu != _hoverCpu)
             {
+                _hoverClose = overClose;
+                _hoverHide = overHide;
                 _hoverRam = overRam;
-                _toolTip.SetToolTip(this, overRam ? BuildRamTooltip(_snapshot) : "");
+                _hoverCommit = overCommit;
+                _hoverCpu = overCpu;
+                Cursor = (overClose || overHide || overRam || overCommit || overCpu) ? Cursors.Hand : Cursors.Default;
+                _toolTip.SetToolTip(this, overClose ? Loc.Tr("Закрыть виджет")
+                    : overHide ? (Mode == "mini" ? Loc.Tr("Развернуть виджет") : Loc.Tr("Свернуть в мини-режим"))
+                    : overRam ? BuildRamTooltip(_snapshot)
+                    : overCommit ? Loc.Tr("Нажмите, чтобы открыть Диспетчер задач")
+                    : overCpu ? Loc.Tr("Нажмите, чтобы открыть раздел «Система»")
+                    : "");
+                Invalidate();
             }
             return;
         }
@@ -353,17 +426,55 @@ public sealed class SystemLoadWidget : Form
 
     private void OnMouseUp(object? sender, MouseEventArgs e)
     {
+        if (_downOnClose)
+        {
+            _downOnClose = false;
+            if (IsClosePoint(e.Location))
+            {
+                Hide();
+                CloseRequested?.Invoke();
+            }
+            return;
+        }
+        if (_downOnHide)
+        {
+            _downOnHide = false;
+            if (IsHidePoint(e.Location))
+            {
+                var nextMode = Mode == "mini" ? _restoreMode : "mini";
+                ApplyMode(nextMode);
+                ModeChanged?.Invoke(Mode);
+            }
+            return;
+        }
         if (!_dragging) return;
         _dragging = false;
         var smallMove = Math.Abs(e.Location.X - _downPoint.X) <= 4 && Math.Abs(e.Location.Y - _downPoint.Y) <= 4;
-        var clickRam = smallMove && _downOnRam && IsRamPoint(e.Location) && Mode != "mini";
+        var clickRam = smallMove && _downOnRam && IsRamPoint(e.Location);
+        var clickCommit = smallMove && _downOnCommit && IsCommitPoint(e.Location);
+        var clickCpu = smallMove && _downOnCpu && IsCpuPoint(e.Location);
+        _downOnRam = _downOnCommit = _downOnCpu = false;
         SnapToEdge();
         PositionChanged?.Invoke(Left, Top);
         if (clickRam) OpenRamConsumers();
+        else if (clickCommit) OpenTaskManager();
+        else if (clickCpu) SystemRequested?.Invoke();
     }
 
     private bool IsRamPoint(Point point) =>
         _ramHitRect.Width > 0 && _ramHitRect.Height > 0 && _ramHitRect.Contains(point);
+
+    private bool IsCommitPoint(Point point) =>
+        _commitHitRect.Width > 0 && _commitHitRect.Height > 0 && _commitHitRect.Contains(point);
+
+    private bool IsCpuPoint(Point point) =>
+        _cpuHitRect.Width > 0 && _cpuHitRect.Height > 0 && _cpuHitRect.Contains(point);
+
+    private bool IsHidePoint(Point point) =>
+        _hideHitRect.Width > 0 && _hideHitRect.Height > 0 && _hideHitRect.Contains(point);
+
+    private bool IsClosePoint(Point point) =>
+        _closeHitRect.Width > 0 && _closeHitRect.Height > 0 && _closeHitRect.Contains(point);
 
     /// <summary>Snaps the widget to the nearest working-area edge when it is within 16 px.</summary>
     internal void SnapToEdge()
@@ -483,6 +594,16 @@ public sealed class SystemLoadWidget : Form
                 _widgetSettings.NotifyHighMemory)) return;
         var commitText = commitPct is { } c ? $"{FmtNum(c)}%" : Loc.Tr("н/д");
         HighMemoryAlert?.Invoke(Loc.Tr($"ОЗУ {FmtNum(ramPct)}%, commit {commitText}. Откройте «Кто съедает память», чтобы посмотреть потребителей."));
+    }
+
+    private static void OpenTaskManager()
+    {
+        try
+        {
+            var path = Path.Combine(Environment.SystemDirectory, "taskmgr.exe");
+            Process.Start(new ProcessStartInfo(path) { UseShellExecute = false });
+        }
+        catch { /* taskmgr may be blocked by policy */ }
     }
 
     private void OpenRamConsumers()
@@ -745,81 +866,78 @@ public sealed class SystemLoadWidget : Form
     /// unit tests can render to a Bitmap without ever showing a window on the desktop.</summary>
     internal void Render(Graphics g)
     {
-        g.Clear(BackColor);
+        var panelBg = UiTheme.Panel;
+        if (BackColor != panelBg) BackColor = panelBg;
+        g.Clear(panelBg);
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        using var border = new Pen(UiTheme.SubtleBorder, 1f);
-        g.DrawRectangle(border, 0, 0, Width - 1, Height - 1);
+        using (var border = new Pen(UiTheme.SubtleBorder, 1f))
+            g.DrawRectangle(border, 0, 0, Width - 1, Height - 1);
+        if (Width > 4 && Height > 4)
+        {
+            using var rim = new Pen(UiTheme.EdgeHighlight, 1f);
+            g.DrawRectangle(rim, 1, 1, Width - 3, Height - 3);
+        }
 
         var s = _snapshot;
         var layout = WidgetLayout.Compute(Mode, ClientSize.Width, ClientSize.Height, CurrentDpiScale,
             _showCommitBar, _ramStyle);
         var pad = Math.Max(0, layout.HeaderLeftRect.X);
 
+        // Sleek Pulse title bar + interactive Hide (—) and Close (×) buttons.
+        _closeHitRect = layout.CloseButtonRect;
+        _hideHitRect = new Rectangle(
+            Math.Max(pad, layout.CloseButtonRect.Left - layout.CloseButtonRect.Width - 2),
+            layout.CloseButtonRect.Y,
+            layout.CloseButtonRect.Width,
+            layout.CloseButtonRect.Height);
+        var titleTextRect = new Rectangle(
+            layout.TitleBarRect.X,
+            layout.TitleBarRect.Y,
+            Math.Max(0, _hideHitRect.Left - layout.TitleBarRect.X - 4),
+            layout.TitleBarRect.Height);
+        DrawTitleBar(g, titleTextRect, _hideHitRect, layout.CloseButtonRect, _hoverHide, _hoverClose, isMini: Mode == "mini");
+
         _ramHitRect = UnionNonEmpty(layout.RamGaugeRect, layout.RamDonutRect, layout.RamSummaryRect);
         var comp = RamDisplayModel.RamComposition(s.UsedRamBytes, s.AvailableRamBytes, s.TotalRamBytes);
         var ramColor = ColorForSeverity(RamDisplayModel.RamSeverity(comp.UsedPct));
+        var cpuPct = RamDisplayModel.ClampPercent(s.CpuPercent);
+        var cpuColor = cpuPct >= 90 ? UiTheme.Danger : cpuPct >= 75 ? UiTheme.Warning : UiTheme.Success;
+        var commitPctVal = RamDisplayModel.CommitPercent(s);
+        var commitCol = commitPctVal is { } cv
+            ? ColorForSeverity(RamDisplayModel.CommitSeverity(cv)) : UiTheme.Muted;
 
-        if (s.TotalRamBytes == 0)
-        {
-            TextRenderer.DrawText(g, Loc.Tr("Считываем нагрузку…"), UiTheme.Body,
-                new Rectangle(pad, pad, Math.Max(0, ClientSize.Width - 2 * pad), Math.Max(layout.HeaderLeftRect.Height, 20)),
-                UiTheme.Muted, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
-            if (layout.RamDonutRect.Width > 0)
-                DrawDonut(g, layout.RamDonutRect, 0, UiTheme.Button, "—");
-            return;
-        }
+        // Render the 3 dashboard-style segmented circular ring cards (RAM | Commit | CPU)
+        // in the upper telemetry band across Mini, Compact, and Expanded modes.
+        var ringBandTop = layout.HeaderLeftRect.Y;
+        var ringBandBottom = Mode == "mini"
+            ? layout.CpuLineRect.Bottom
+            : Math.Max(layout.DiskGaugeRect.Bottom, layout.RamDonutRect.Bottom > 0 ? layout.RamSummaryRect.Bottom : layout.DiskGaugeRect.Bottom);
+        var ringBandH = Math.Max(70, ringBandBottom - ringBandTop);
+        var gap = Math.Max(4, (int)Math.Round(6 * CurrentDpiScale));
+        var totalW = Math.Max(90, ClientSize.Width - 2 * pad);
+        var cardW = Math.Max(28, (totalW - 2 * gap) / 3);
+        var ramCard = new Rectangle(pad, ringBandTop, cardW, ringBandH);
+        var commitCard = new Rectangle(ramCard.Right + gap, ringBandTop, cardW, ringBandH);
+        var cpuCard = new Rectangle(commitCard.Right + gap, ringBandTop, Math.Max(28, ClientSize.Width - pad - (commitCard.Right + gap)), ringBandH);
+        _ramHitRect = ramCard;
+        _commitHitRect = commitCard;
+        _cpuHitRect = cpuCard;
 
-        TextRenderer.DrawText(g, Loc.Tr($"ОЗУ: {FmtGb1(Math.Min(s.UsedRamBytes, s.TotalRamBytes))} ({FmtNum(comp.UsedPct)}%)"),
-            UiTheme.BodyBold, layout.HeaderLeftRect, UiTheme.Text,
-            TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
-        var freeBytes = Math.Min(s.AvailableRamBytes, s.TotalRamBytes);
-        var freeText = Loc.Tr($"осталось {FmtGb1(freeBytes)} из {FmtGb1(s.TotalRamBytes)}");
-        TextRenderer.DrawText(g, freeText, UiTheme.Body,
-            layout.FreeRamTextRect, UiTheme.Muted, TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+        var hasData = s.TotalRamBytes > 0;
+        var ramSub = !hasData ? Loc.Tr("н/д") : Mode == "mini"
+            ? $"{FmtGb1(s.UsedRamBytes)}"
+            : $"{FmtGb1(Math.Min(s.UsedRamBytes, s.TotalRamBytes))} / {FmtGb1(s.TotalRamBytes)}";
+        var commitSub = hasData && commitPctVal.HasValue
+            ? (Mode == "mini" ? FmtGb1(s.CommitTotalBytes) : $"{FmtGb1(s.CommitTotalBytes)} / {FmtGb1(s.CommitLimitBytes)}")
+            : Loc.Tr("н/д");
+        var cpuSub = hasData ? $"{Loc.Tr("Диск")} {DiskText(s)}" : Loc.Tr("н/д");
 
-        if (layout.RamDonutRect.Width > 0)
-        {
-            DrawDonut(g, layout.RamDonutRect, comp.UsedPct, ramColor, $"{FmtNum(comp.UsedPct)}%");
-            if (layout.RamSummaryRect.Width > 0)
-            {
-                var summary = Loc.Tr($"{FmtGb1(s.UsedRamBytes)} / {FmtGb1(s.TotalRamBytes)} · свободно {FmtGb1(freeBytes)}");
-                TextRenderer.DrawText(g, summary, UiTheme.Body, layout.RamSummaryRect, UiTheme.Muted,
-                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
-            }
-        }
-        else
-        {
-            DrawTwoSegmentRamBar(g, layout.RamGaugeRect, comp.UsedPct, ramColor);
-        }
-
-        if (Mode == "mini")
-        {
-            TextRenderer.DrawText(g, Loc.Tr($"ЦП {FmtNum(s.CpuPercent)}% · диск {FreeText(s)}"), UiTheme.Body,
-                layout.CpuLineRect, UiTheme.Muted, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
-            return;
-        }
-
-        var commitPct = RamDisplayModel.CommitPercent(s);
-        if (layout.CommitLineRect.Width > 0)
-        {
-            var limitText = s.CommitLimitBytes > 0 ? Fmt(s.CommitLimitBytes) : Loc.Tr("н/д");
-            var commitText = Loc.Tr($"Память (commit): {Fmt(s.CommitTotalBytes)} из {limitText}");
-            TextRenderer.DrawText(g, commitText, UiTheme.Body, layout.CommitLineRect, UiTheme.Muted,
-                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
-            var commitColor = commitPct.HasValue ? ColorForSeverity(RamDisplayModel.CommitSeverity(commitPct)) : UiTheme.Muted;
-            DrawGauge(g, layout.CommitGaugeRect, commitPct ?? 0, commitColor);
-        }
-
-        TextRenderer.DrawText(g, Loc.Tr($"ЦП {FmtNum(s.CpuPercent)}% · диск {DiskText(s)} · сеть {NetText(s)}"), UiTheme.Body,
-            layout.CpuLineRect, UiTheme.Text, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
-        DrawGauge(g, layout.CpuGaugeRect, s.CpuPercent, UiTheme.Success);
-
-        TextRenderer.DrawText(g, Loc.Tr($"Системный диск: свободно {FreeText(s)}"), UiTheme.Body,
-            layout.DiskLineRect, UiTheme.Text, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
-        var diskUsed = s.SystemDriveTotalBytes > 0
-            ? Math.Clamp(100.0 * (s.SystemDriveTotalBytes - s.SystemDriveFreeBytes) / s.SystemDriveTotalBytes, 0, 100)
-            : 0;
-        DrawGauge(g, layout.DiskGaugeRect, diskUsed, diskUsed > 90 ? UiTheme.Danger : UiTheme.Warning);
+        DrawKpiRingCard(g, ramCard, Loc.Tr("ОЗУ"), hasData ? comp.UsedPct : 0, hasData ? ramColor : UiTheme.Muted,
+            hasData ? $"{FmtNum(comp.UsedPct)}%" : "—", ramSub, _hoverRam);
+        DrawKpiRingCard(g, commitCard, "Commit", hasData ? (commitPctVal ?? 0) : 0, hasData ? commitCol : UiTheme.Muted,
+            hasData && commitPctVal is { } cp ? $"{FmtNum(cp)}%" : "—", commitSub, _hoverCommit);
+        DrawKpiRingCard(g, cpuCard, Loc.Tr("ЦП"), hasData ? cpuPct : 0, hasData ? cpuColor : UiTheme.Muted,
+            hasData ? $"{FmtNum(cpuPct)}%" : "—", cpuSub, _hoverCpu);
 
         if (Mode != "expanded") return;
 
@@ -845,6 +963,80 @@ public sealed class SystemLoadWidget : Form
         }
     }
 
+    private static void DrawKpiRingCard(Graphics g, Rectangle card, string title, double percent, Color accent, string centerText, string subText, bool hover = false)
+    {
+        if (card.Width < 24 || card.Height < 40) return;
+        UiTheme.FillRoundedRect(g, card, 10, hover ? UiTheme.SurfaceHover : UiTheme.Surface, hover ? UiTheme.Border : UiTheme.SubtleBorder);
+        var pad = Math.Max(4, Math.Min(8, card.Width / 16));
+        var titleH = Math.Max(14, Math.Min(18, card.Height / 5));
+        var subH = Math.Max(13, Math.Min(16, card.Height / 5));
+        var titleRect = new Rectangle(card.X + pad, card.Y + 4, Math.Max(8, card.Width - 2 * pad), titleH);
+        TextRenderer.DrawText(g, title, UiTheme.Small, titleRect, UiTheme.Text,
+            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+
+        var subRect = new Rectangle(card.X + 3, card.Bottom - subH - 4, Math.Max(8, card.Width - 6), subH);
+        TextRenderer.DrawText(g, subText, UiTheme.Small, subRect, UiTheme.Muted,
+            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+
+        var ringAvailH = Math.Max(20, subRect.Top - titleRect.Bottom - 2);
+        var ringAvailW = Math.Max(20, card.Width - 2 * pad);
+        var side = Math.Min(ringAvailW, ringAvailH);
+        var ringRect = new Rectangle(card.X + (card.Width - side) / 2, titleRect.Bottom + 1 + (ringAvailH - side) / 2, side, side);
+        WcRingGauge.DrawSegmentedRing(g, ringRect, percent, accent, UiTheme.Button,
+            null, accent, centerText, "", UiTheme.Text, UiTheme.Muted,
+            segments: side < 56 ? 28 : 40);
+    }
+
+    private static void DrawTitleBar(Graphics g, Rectangle titleRect, Rectangle hideRect, Rectangle closeRect, bool hoverHide, bool hoverClose, bool isMini)
+    {
+        if (titleRect.Width > 0 && titleRect.Height > 0)
+        {
+            var dotSide = Math.Max(6, Math.Min(8, titleRect.Height / 3));
+            var dotRect = new Rectangle(titleRect.X, titleRect.Y + (titleRect.Height - dotSide) / 2, dotSide, dotSide);
+            using (var dotBrush = new SolidBrush(UiTheme.Accent))
+                g.FillEllipse(dotBrush, dotRect);
+            var textRect = new Rectangle(dotRect.Right + 6, titleRect.Y, Math.Max(0, titleRect.Width - dotSide - 6), titleRect.Height);
+            TextRenderer.DrawText(g, "OptiBox Pulse", UiTheme.BodyBold, textRect, UiTheme.Text,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+
+            using var sep = new Pen(UiTheme.SubtleBorder, 1f);
+            g.DrawLine(sep, titleRect.X, titleRect.Bottom, closeRect.Right, titleRect.Bottom);
+        }
+
+        if (hideRect.Width > 0 && hideRect.Height > 0)
+        {
+            if (hoverHide)
+                UiTheme.FillRoundedRect(g, hideRect, 6, UiTheme.SurfaceHover);
+            var pad = Math.Max(5, hideRect.Width / 3);
+            using var pen = new Pen(hoverHide ? UiTheme.Text : UiTheme.Muted, 1.5f)
+            { StartCap = LineCap.Round, EndCap = LineCap.Round };
+            if (isMini)
+            {
+                // Restore icon (small square) when collapsed to Mini.
+                var boxSide = Math.Max(7, hideRect.Width - 2 * pad);
+                g.DrawRectangle(pen, hideRect.Left + (hideRect.Width - boxSide) / 2,
+                    hideRect.Top + (hideRect.Height - boxSide) / 2, boxSide, boxSide);
+            }
+            else
+            {
+                // Collapse to Mini icon (dash).
+                var midY = hideRect.Y + hideRect.Height / 2 + 1;
+                g.DrawLine(pen, hideRect.Left + pad, midY, hideRect.Right - pad, midY);
+            }
+        }
+
+        if (closeRect.Width > 0 && closeRect.Height > 0)
+        {
+            if (hoverClose)
+                UiTheme.FillRoundedRect(g, closeRect, 6, Color.FromArgb(40, UiTheme.Danger.R, UiTheme.Danger.G, UiTheme.Danger.B));
+            var pad = Math.Max(5, closeRect.Width / 3);
+            using var pen = new Pen(hoverClose ? UiTheme.Danger : UiTheme.Muted, 1.6f)
+            { StartCap = LineCap.Round, EndCap = LineCap.Round };
+            g.DrawLine(pen, closeRect.Left + pad, closeRect.Top + pad, closeRect.Right - pad, closeRect.Bottom - pad);
+            g.DrawLine(pen, closeRect.Right - pad, closeRect.Top + pad, closeRect.Left + pad, closeRect.Bottom - pad);
+        }
+    }
+
     private static Rectangle UnionNonEmpty(params Rectangle[] rects)
     {
         Rectangle? union = null;
@@ -866,45 +1058,24 @@ public sealed class SystemLoadWidget : Form
     private static void DrawTwoSegmentRamBar(Graphics g, Rectangle rect, double usedPct, Color usedColor)
     {
         if (rect.Width <= 0 || rect.Height <= 0) return;
-        using (var track = new SolidBrush(UiTheme.Button))
-            g.FillRectangle(track, rect);
-        var fillWidth = (int)Math.Round(rect.Width * RamDisplayModel.ClampPercent(usedPct) / 100.0);
+        var radius = Math.Max(3, rect.Height / 2);
+        UiTheme.FillRoundedRect(g, rect, radius, UiTheme.Button, UiTheme.SubtleBorder);
+        var fillWidth = (int)Math.Round(Math.Max(0, rect.Width - 2) * RamDisplayModel.ClampPercent(usedPct) / 100.0);
         if (fillWidth > 0)
         {
-            using var used = new SolidBrush(usedColor);
-            g.FillRectangle(used, new Rectangle(rect.X, rect.Y, Math.Min(rect.Width, fillWidth), rect.Height));
+            var inner = new Rectangle(rect.X + 1, rect.Y + 1, Math.Min(rect.Width - 2, fillWidth), Math.Max(2, rect.Height - 2));
+            UiTheme.FillRoundedRect(g, inner, Math.Max(2, inner.Height / 2), usedColor);
         }
-        using var border = new Pen(UiTheme.SubtleBorder, 1f);
-        g.DrawRectangle(border, rect.X, rect.Y, rect.Width - 1, rect.Height - 1);
     }
 
-    private static void DrawDonut(Graphics g, Rectangle rect, double usedPct, Color color, string centerText)
+    private static void DrawDonut(Graphics g, Rectangle rect, double usedPct, Color color, string centerText,
+        double? innerPct = null, Color innerColor = default, string subText = "")
     {
         if (rect.Width <= 0 || rect.Height <= 0) return;
-        var side = Math.Max(8, Math.Min(rect.Width, rect.Height));
-        var box = new Rectangle(rect.X + (rect.Width - side) / 2, rect.Y + (rect.Height - side) / 2, side, side);
-        using (var track = new SolidBrush(UiTheme.Button))
-            g.FillEllipse(track, box);
-        var sweep = (float)(RamDisplayModel.ClampPercent(usedPct) * 3.6);
-        if (sweep > 0.01f && sweep < 360f)
-        {
-            using var brush = new SolidBrush(color);
-            g.FillPie(brush, box, -90f, sweep);
-        }
-        else if (sweep >= 360f)
-        {
-            using var brush = new SolidBrush(color);
-            g.FillEllipse(brush, box);
-        }
-        var innerSide = Math.Max(4, (int)Math.Round(side * 0.60));
-        var inner = new Rectangle(box.X + (side - innerSide) / 2, box.Y + (side - innerSide) / 2, innerSide, innerSide);
-        using (var hole = new SolidBrush(UiTheme.Panel))
-            g.FillEllipse(hole, inner);
-        using var border = new Pen(UiTheme.SubtleBorder, 1f);
-        g.DrawEllipse(border, box);
-        var font = innerSide >= 40 ? UiTheme.BodyBold : UiTheme.Small;
-        TextRenderer.DrawText(g, centerText, font, box, UiTheme.Text,
-            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
+        WcRingGauge.DrawSegmentedRing(g, rect, usedPct, color, UiTheme.Button,
+            innerPct, innerColor.IsEmpty ? color : innerColor,
+            centerText, subText, UiTheme.Text, UiTheme.Muted,
+            segments: Math.Min(rect.Width, rect.Height) < 56 ? 28 : 44);
     }
 
     private static void DrawTopRow(Graphics g, Rectangle rowRect, string name, string value)
@@ -912,9 +1083,9 @@ public sealed class SystemLoadWidget : Form
         var valueWidth = Math.Min(rowRect.Width / 2, Math.Max(20, (int)Math.Round(80 * rowRect.Height / 18f)));
         var nameRect = new Rectangle(rowRect.X, rowRect.Y, Math.Max(0, rowRect.Width - valueWidth - 4), rowRect.Height);
         var valueRect = new Rectangle(nameRect.Right, rowRect.Y, Math.Max(0, rowRect.Right - nameRect.Right), rowRect.Height);
-        TextRenderer.DrawText(g, name, UiTheme.Body, nameRect, UiTheme.Text,
+        TextRenderer.DrawText(g, name, UiTheme.Mono, nameRect, UiTheme.Text,
             TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
-        TextRenderer.DrawText(g, value, UiTheme.Body, valueRect, UiTheme.Muted,
+        TextRenderer.DrawText(g, value, UiTheme.Mono, valueRect, UiTheme.Muted,
             TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
     }
 
@@ -929,19 +1100,25 @@ public sealed class SystemLoadWidget : Form
             if (list.Length > 0)
             {
                 var peak = list.Max();
-                TextRenderer.DrawText(g, Loc.Tr($"пик {FmtNum(peak)}%"), UiTheme.Small, labelRect, UiTheme.Muted,
-                    TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+                var peakText = Loc.Tr($"пик {FmtNum(peak)}%");
+                var measured = TextRenderer.MeasureText(g, peakText, UiTheme.Badge,
+                    new Size(int.MaxValue, int.MaxValue), TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
+                var pillW = Math.Min(labelRect.Width / 2, measured.Width + 10);
+                var pillH = Math.Max(12, labelRect.Height - 1);
+                var pillRect = new Rectangle(labelRect.Right - pillW, labelRect.Y + (labelRect.Height - pillH) / 2, pillW, pillH);
+                UiTheme.FillRoundedRect(g, pillRect, pillH / 2, Color.FromArgb(32, color.R, color.G, color.B));
+                TextRenderer.DrawText(g, peakText, UiTheme.Badge, pillRect, color,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
             }
         }
         if (plotRect.Width <= 1 || plotRect.Height <= 1) return;
 
-        using (var track = new SolidBrush(UiTheme.Button))
-            g.FillRectangle(track, plotRect);
+        UiTheme.FillRoundedRect(g, plotRect, 6, UiTheme.Surface, UiTheme.SubtleBorder);
 
-        using (var thresholdPen = new Pen(UiTheme.Muted, 1f) { DashStyle = DashStyle.Dash })
+        using (var thresholdPen = new Pen(Color.FromArgb(145, UiTheme.Warning.R, UiTheme.Warning.G, UiTheme.Warning.B), 1f) { DashStyle = DashStyle.Dash })
         {
             var y85 = plotRect.Bottom - (float)(RamDisplayModel.RamWarningPercent / 100.0 * plotRect.Height);
-            g.DrawLine(thresholdPen, plotRect.Left, y85, plotRect.Right, y85);
+            g.DrawLine(thresholdPen, plotRect.Left + 2, y85, plotRect.Right - 2, y85);
         }
 
         if (list.Length == 0)
@@ -951,26 +1128,29 @@ public sealed class SystemLoadWidget : Form
             return;
         }
 
-        var left = plotRect.Left + 1f;
-        var right = Math.Max(left, plotRect.Right - 2f);
+        var left = plotRect.Left + 2f;
+        var right = Math.Max(left, plotRect.Right - 3f);
         var span = right - left;
         var points = new PointF[list.Length];
         for (var i = 0; i < list.Length; i++)
         {
             var x = list.Length == 1 ? (left + right) / 2f : left + i * (span / (list.Length - 1));
-            var y = plotRect.Bottom - 1f - (float)(list[i] / 100.0 * (plotRect.Height - 2));
-            points[i] = new PointF(x, Math.Clamp(y, plotRect.Top + 1f, plotRect.Bottom - 1f));
+            var y = plotRect.Bottom - 2f - (float)(list[i] / 100.0 * Math.Max(1, plotRect.Height - 4));
+            points[i] = new PointF(x, Math.Clamp(y, plotRect.Top + 2f, plotRect.Bottom - 2f));
         }
 
         if (points.Length >= 2)
         {
             using var area = new GraphicsPath();
             area.StartFigure();
-            area.AddLine(new PointF(points[0].X, plotRect.Bottom - 1f), points[0]);
+            area.AddLine(new PointF(points[0].X, plotRect.Bottom - 2f), points[0]);
             for (var i = 1; i < points.Length; i++) area.AddLine(points[i - 1], points[i]);
-            area.AddLine(points[^1], new PointF(points[^1].X, plotRect.Bottom - 1f));
+            area.AddLine(points[^1], new PointF(points[^1].X, plotRect.Bottom - 2f));
             area.CloseFigure();
-            using var fill = new SolidBrush(Color.FromArgb(40, color.R, color.G, color.B));
+            using var fill = new LinearGradientBrush(plotRect,
+                Color.FromArgb(64, color.R, color.G, color.B),
+                Color.FromArgb(4, color.R, color.G, color.B),
+                LinearGradientMode.Vertical);
             g.FillPath(fill, area);
         }
         else
@@ -979,7 +1159,7 @@ public sealed class SystemLoadWidget : Form
             g.FillEllipse(dot, points[0].X - 2f, points[0].Y - 2f, 4f, 4f);
         }
 
-        using var pen = new Pen(color, 1.5f);
+        using var pen = new Pen(color, 1.75f) { LineJoin = LineJoin.Round, StartCap = LineCap.Round, EndCap = LineCap.Round };
         if (points.Length >= 2) g.DrawLines(pen, points);
     }
 
@@ -991,16 +1171,14 @@ public sealed class SystemLoadWidget : Form
     {
         if (rect.Width <= 0 || rect.Height <= 0) return;
         percent = RamDisplayModel.ClampPercent(percent);
-        using var track = new SolidBrush(UiTheme.Button);
-        g.FillRectangle(track, rect);
-        var fillWidth = (int)Math.Round(rect.Width * percent / 100.0);
+        var radius = Math.Max(3, rect.Height / 2);
+        UiTheme.FillRoundedRect(g, rect, radius, UiTheme.Button, UiTheme.SubtleBorder);
+        var fillWidth = (int)Math.Round(Math.Max(0, rect.Width - 2) * percent / 100.0);
         if (fillWidth > 0)
         {
-            using var brush = new SolidBrush(fill);
-            g.FillRectangle(brush, new Rectangle(rect.X, rect.Y, Math.Min(rect.Width, fillWidth), rect.Height));
+            var inner = new Rectangle(rect.X + 1, rect.Y + 1, Math.Min(rect.Width - 2, fillWidth), Math.Max(2, rect.Height - 2));
+            UiTheme.FillRoundedRect(g, inner, Math.Max(2, inner.Height / 2), fill);
         }
-        using var border = new Pen(UiTheme.SubtleBorder, 1f);
-        g.DrawRectangle(border, rect.X, rect.Y, rect.Width - 1, rect.Height - 1);
     }
 
     protected override void Dispose(bool disposing)

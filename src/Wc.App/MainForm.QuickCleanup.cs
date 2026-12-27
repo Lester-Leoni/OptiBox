@@ -27,8 +27,8 @@ public sealed partial class MainForm
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             BackColor = UiTheme.Ink,
-            BorderColor = UiTheme.Ink,
-            FoldedCorner = true,
+            BorderColor = UiTheme.SubtleBorder,
+            FoldedCorner = false,
             Padding = new Padding(28, 26, 172, 24),
             Margin = new Padding(0, 0, 0, 12),
         };
@@ -176,7 +176,7 @@ public sealed partial class MainForm
             var disc = new Rectangle(centerX - size / 2, (card.ClientSize.Height - size) / 2, size, size);
             UiTheme.FillRoundedRect(g, disc, size / 2, UiTheme.InkHover, UiTheme.InkTrack);
             var inset = size / 5;
-            WcIcons.Draw(g, WcIconKind.Clean, Rectangle.Inflate(disc, -inset, -inset), UiTheme.Mint);
+            WcIcons.Draw(g, WcIconKind.Clean, Rectangle.Inflate(disc, -inset, -inset), UiTheme.Accent);
         };
         card.Controls.Add(content);
         content.ClientSizeChanged += (_, _) =>

@@ -109,7 +109,18 @@ public sealed partial class MainForm : Form
     private Panel? _pageDashboard, _pageMaintenance, _pagePrivacy, _pageClean, _pageApps, _pageStartup,
         _pageJournal, _pageSettings, _pageDiag, _pageRestore, _pageSystemCenter;
     private readonly Dictionary<string, UiStatusCard> _cards = new();
+    private volatile bool _sessionModifiedSystem;
     private readonly List<(WcNavButton Button, Panel Page, Action? OnEnter)> _navEntries = [];
+    private readonly List<(Label Header, List<WcNavButton> Buttons)> _navGroups = [];
+    private List<WcNavButton>? _currentNavGroup;
+    private readonly Wc.Core.Status.SystemLoadSampler _dashSampler = new();
+    private readonly System.Windows.Forms.Timer _dashTimer = new() { Interval = 2000 };
+    private Task<Wc.Core.Status.SystemLoadSnapshot>? _dashSampleTask;
+    private WcRingGauge? _dashRamGauge, _dashCpuGauge, _dashCommitGauge;
+    private Label? _dashRamSub, _dashCpuSub, _dashCommitSub;
+    private Control? _cmdPaletteBtn;
+    private WcActionButton? _themeToggleBtn;
+    private WcActionButton? _widgetToggleBtn;
 
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
@@ -141,7 +152,11 @@ public sealed partial class MainForm : Form
 
         if (!PromptFocusSessionBeforeExit(e)) return;
 
-        if (_settings.ShouldHideOnClose(e.CloseReason == CloseReason.UserClosing, _exiting))
+        try { SaveSettings(); } catch { /* closing must never fail on settings write */ }
+        // Keep the process in the tray whenever Pulse is visible so closing the main window
+        // lets the user keep monitoring RAM/Commit/CPU with minimal overhead.
+        if (_settings.ShouldHideOnClose(e.CloseReason == CloseReason.UserClosing, _exiting)
+            || (e.CloseReason == CloseReason.UserClosing && !_exiting && _widget is { Visible: true }))
         {
             e.Cancel = true;
             HideToTray();
@@ -159,6 +174,7 @@ public sealed partial class MainForm : Form
             ShowReminderBalloonIfDue();
         }
         StartBackgroundChecks();
+        if (_settings.AdvancedMode && !_startHidden) RefreshDashboard();
         if (_settings.Widget.Enabled && _settings.FeatureFlags.EnableWidget) ShowWidget();
         InitializeFocusSessionStartup();
     }
@@ -166,6 +182,11 @@ public sealed partial class MainForm : Form
     protected override void OnFormClosed(FormClosedEventArgs e)
     {
         _progressTimer.Stop();
+        _dashTimer.Stop();
+        _dashTimer.Dispose();
+        if (_dashSampleTask is { IsCompleted: false } activeDash)
+            _ = activeDash.ContinueWith(_ => _dashSampler.Dispose(), TaskScheduler.Default);
+        else _dashSampler.Dispose();
         _installTrackCts?.Cancel();
         _diskScan?.Cancel();
         _progressTimer.Dispose();
@@ -280,11 +301,11 @@ public sealed partial class MainForm : Form
             var x = brand.LogicalToDeviceUnits(16);
             var height = brand.LogicalToDeviceUnits(54);
             var bounds = new Rectangle(x, (brand.Height - height) / 2, brand.Width - 2 * x, height);
-            UiTheme.FillRoundedRect(g, bounds, height / 2, UiTheme.Ink);
-            var iconSize = brand.LogicalToDeviceUnits(22);
-            var iconX = x + brand.LogicalToDeviceUnits(14);
+            UiTheme.FillRoundedRect(g, bounds, brand.LogicalToDeviceUnits(UiTheme.RadiusCard), UiTheme.Ink, UiTheme.EdgeHighlight);
+            var iconSize = brand.LogicalToDeviceUnits(21);
+            var iconX = x + brand.LogicalToDeviceUnits(13);
             WcIcons.Draw(g, WcIconKind.BrandToolbox,
-                new Rectangle(iconX, (brand.Height - iconSize) / 2, iconSize, iconSize), UiTheme.Mint);
+                new Rectangle(iconX, (brand.Height - iconSize) / 2, iconSize, iconSize), UiTheme.Accent);
             var textX = iconX + iconSize + brand.LogicalToDeviceUnits(8);
             var splitY = bounds.Top + brand.LogicalToDeviceUnits(31);
             var right = bounds.Right - brand.LogicalToDeviceUnits(10);
@@ -420,19 +441,26 @@ public sealed partial class MainForm : Form
             AppendLog(_log, Loc.Tr("Цель, переданная из контекстного меню: ") + Program.LaunchTargetPath);
         }
 
+        BeginNavGroup(navStack, Loc.Tr("МОНИТОР"));
         AddSectionButton(navStack, Loc.Tr("Обслуживание"), WcIconKind.Maintenance, _pageHome, ReturnFromSimpleCleanup);
-        AddSectionButton(navStack, Loc.Tr("Очистка"), WcIconKind.Clean, _pageMaintenance!, null);
-        AddSectionButton(navStack, Loc.Tr("Обновления"), WcIconKind.Refresh, _pageUpdates, null);
         AddSectionButton(navStack, Loc.Tr("Система"), WcIconKind.Dashboard, _pageDashboard!, RefreshDashboard);
+
+        BeginNavGroup(navStack, Loc.Tr("ОЧИСТКА"));
+        AddSectionButton(navStack, Loc.Tr("Очистка"), WcIconKind.Clean, _pageMaintenance!, null);
         AddSectionButton(navStack, Loc.Tr("Правила очистки"), WcIconKind.Maintenance, _pageClean!, null);
+        AddSectionButton(navStack, Loc.Tr("Обновления"), WcIconKind.Refresh, _pageUpdates, null);
+
+        BeginNavGroup(navStack, Loc.Tr("СИСТЕМА"));
         AddSectionButton(navStack, Loc.Tr("Приватность"), WcIconKind.Privacy, _pagePrivacy!, () => _ = RefreshPrivacyStatesAsync());
         AddSectionButton(navStack, Loc.Tr("Персонализация"), WcIconKind.BrandToolbox, _pageCustomize!, () => _ = RefreshCustomizeStatesAsync());
         AddSectionButton(navStack, Loc.Tr("Приложения"), WcIconKind.Apps, _pageApps!, null);
         AddSectionButton(navStack, Loc.Tr("Автозапуск"), WcIconKind.Startup, _pageStartup!, null);
-        AddSectionButton(navStack, Loc.Tr("Журнал"), WcIconKind.Journal, _pageJournal!, RefreshJournalListAsync);
-        AddSectionButton(navStack, Loc.Tr("Восстановление"), WcIconKind.Restore, _pageRestore!, null);
         AddSectionButton(navStack, Loc.Tr("Сеть и утилиты"), WcIconKind.NetworkDns, _pageTools!, RefreshToolsPage);
         AddSectionButton(navStack, Loc.Tr("Центр Windows"), WcIconKind.Diagnostics, _pageSystemCenter!, RefreshSystemCenter);
+
+        BeginNavGroup(navStack, Loc.Tr("АУДИТ"));
+        AddSectionButton(navStack, Loc.Tr("Журнал"), WcIconKind.Journal, _pageJournal!, RefreshJournalListAsync);
+        AddSectionButton(navStack, Loc.Tr("Восстановление"), WcIconKind.Restore, _pageRestore!, null);
         AddSectionButton(navStack, Loc.Tr("Диагностика"), WcIconKind.Diagnostics, _pageDiag!, RefreshDiagnostics);
         AddSectionButton(navStack, Loc.Tr("Настройки"), WcIconKind.Settings, _pageSettings!, RefreshSettingsList);
         AddReinstallProfile(navStack);
@@ -440,17 +468,22 @@ public sealed partial class MainForm : Form
         ApplyViewMode();
     }
 
+    private void ApplyAppTheme(bool dark)
+    {
+        _settings.DarkTheme = dark;
+        UiTheme.Apply(this, dark);
+        if (_themeToggleBtn is not null) SetThemeCaption(_themeToggleBtn, dark);
+        _cmdPaletteBtn?.Invalidate();
+        _widget?.ApplyTheme();
+        SaveSettings();
+    }
+
     private Control BuildThemeBar()
     {
         var (bar, mode, theme) = CreateThemeBar(_settings.DarkTheme);
         _modeToggle = mode;
-        theme.Click += (_, _) =>
-        {
-            _settings.DarkTheme = !_settings.DarkTheme;
-            UiTheme.Apply(this, _settings.DarkTheme);
-            SetThemeCaption(theme, _settings.DarkTheme);
-            SaveSettings();
-        };
+        _themeToggleBtn = theme;
+        theme.Click += (_, _) => ApplyAppTheme(!_settings.DarkTheme);
         _modeToggle.Click += (_, _) =>
         {
             if (_busy) return;
@@ -458,7 +491,141 @@ public sealed partial class MainForm : Form
             ApplyViewMode();
             SaveSettings();
         };
-        return bar;
+
+        var header = new TableLayoutPanel
+        {
+            Dock = DockStyle.Top,
+            ColumnCount = 4,
+            RowCount = 1,
+            Height = 52,
+            BackColor = UiTheme.Bg,
+            Padding = new Padding(24, 9, 20, 7),
+            Margin = Padding.Empty,
+        };
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        header.RowStyles.Add(new RowStyle(SizeType.Absolute, 36));
+
+        // Left-aligned command trigger pill with full text + right Ctrl+K chip (zero clipping/collapse).
+        var cmdHost = new WcCommandTrigger
+        {
+            Name = "CommandPaletteTrigger",
+            Dock = DockStyle.Fill,
+            MinimumSize = new Size(280, 34),
+            MaximumSize = new Size(460, 34),
+            Margin = new Padding(0, 1, 16, 1),
+        };
+        cmdHost.Click += (_, _) => OpenCommandPalette();
+        _cmdPaletteBtn = cmdHost;
+        header.Controls.Add(cmdHost, 0, 0);
+
+        var btnWidget = new WcActionButton
+        {
+            Name = "WidgetToggle",
+            Text = Loc.Tr("Виджет"),
+            IconKind = WcIconKind.Diagnostics,
+            AutoSize = true,
+            MinimumSize = new Size(96, 34),
+            Height = 34,
+            Margin = new Padding(0, 0, 8, 0),
+            Anchor = AnchorStyles.Right,
+            AccessibleName = Loc.Tr("Показать или скрыть виджет OptiBox Pulse"),
+        };
+        UiTheme.StyleAction(btnWidget, accent: _settings.Widget.Enabled && _settings.FeatureFlags.EnableWidget);
+        btnWidget.Visible = _settings.FeatureFlags.EnableWidget;
+        btnWidget.Click += (_, _) => SetWidgetEnabled(!(_widget is { Visible: true }));
+        _widgetToggleBtn = btnWidget;
+        header.Controls.Add(btnWidget, 1, 0);
+
+        var btnTray = MakeAction(Loc.Tr("В трей"), accent: false);
+        btnTray.AutoSize = true;
+        btnTray.MinimumSize = new Size(84, 34);
+        btnTray.MaximumSize = new Size(140, 34);
+        btnTray.Height = 34;
+        btnTray.Margin = new Padding(0, 0, 8, 0);
+        btnTray.Anchor = AnchorStyles.Right;
+        btnTray.AccessibleName = Loc.Tr("Свернуть в трей (виджет останется)");
+        btnTray.Click += (_, _) => HideToTray();
+        header.Controls.Add(btnTray, 2, 0);
+
+        bar.Dock = DockStyle.Fill;
+        bar.Anchor = AnchorStyles.Right;
+        bar.Margin = Padding.Empty;
+        bar.Padding = Padding.Empty;
+        header.Controls.Add(bar, 3, 0);
+        return header;
+    }
+
+    protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+    {
+        if (keyData == (Keys.Control | Keys.K))
+        {
+            OpenCommandPalette();
+            return true;
+        }
+        return base.ProcessCmdKey(ref msg, keyData);
+    }
+
+    private void OpenCommandPalette()
+    {
+        if (IsDisposed || Disposing) return;
+        var items = new List<CommandPaletteItem>();
+        foreach (var entry in _navEntries)
+        {
+            if (!entry.Button.Visible) continue;
+            var targetPage = entry.Page;
+            items.Add(new CommandPaletteItem(
+                entry.Button.Text,
+                Loc.Tr("Раздел"),
+                entry.Button.IconKind,
+                "Enter",
+                () => NavigateTo(targetPage, runEnterHook: true)));
+        }
+        items.Add(new CommandPaletteItem(
+            Loc.Tr("Обновить состояние системы"),
+            Loc.Tr("Команда · только чтение"),
+            WcIconKind.Refresh,
+            "",
+            () => { NavigateTo(_pageDashboard!, runEnterHook: false); RefreshDashboard(); }));
+        if (_settings.FeatureFlags.EnableWidget)
+        {
+            items.Add(new CommandPaletteItem(
+                Loc.Tr("Открыть виджет OptiBox Pulse"),
+                Loc.Tr("Команда · только чтение"),
+                WcIconKind.Diagnostics,
+                _widget?.HotkeyText ?? "Ctrl+Alt+O",
+                ToggleWidgetFromPalette));
+        }
+        items.Add(new CommandPaletteItem(
+            Loc.Tr("Переключить тему (тёмная / светлая)"),
+            Loc.Tr("Команда · только чтение"),
+            _settings.DarkTheme ? WcIconKind.Sun : WcIconKind.Moon,
+            "",
+            () => ApplyAppTheme(!_settings.DarkTheme)));
+        items.Add(new CommandPaletteItem(
+            Loc.Tr("Переключить режим (простой / расширенный)"),
+            Loc.Tr("Команда · только чтение"),
+            WcIconKind.Maintenance,
+            "",
+            () =>
+            {
+                if (_busy) return;
+                _settings.AdvancedMode = !_settings.AdvancedMode;
+                ApplyViewMode();
+                SaveSettings();
+            }));
+
+        using var dialog = new CommandPaletteDialog(items);
+        if (dialog.ShowDialog(this) == DialogResult.OK && dialog.SelectedCommand is { } cmd)
+            cmd.Execute();
+    }
+
+    private void ToggleWidgetFromPalette()
+    {
+        if (_widget is { Visible: true }) _widget.Hide();
+        else ShowWidget();
     }
 
     internal static (Control Bar, Button Mode, WcActionButton Theme) CreateThemeBar(bool dark)
@@ -467,18 +634,21 @@ public sealed partial class MainForm : Form
         {
             Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
             FlowDirection = FlowDirection.RightToLeft, BackColor = UiTheme.Bg,
-            Padding = new Padding(16, 6, 24, 4), WrapContents = true,
+            Padding = new Padding(0, 1, 0, 0), WrapContents = false,
         };
         var toggle = new WcActionButton
         {
-            Name = "ThemeToggle", AutoSize = true, MinimumSize = new Size(138, 34), Margin = Padding.Empty,
+            Name = "ThemeToggle", AutoSize = true, MinimumSize = new Size(132, 34), Height = 34,
+            Margin = Padding.Empty,
         };
         UiTheme.StyleAction(toggle, accent: false);
         SetThemeCaption(toggle, dark);
         bar.Controls.Add(toggle);
         var mode = MakeAction("", accent: false, WcIconKind.Maintenance);
         mode.Name = "ModeToggle";
-        mode.Margin = new Padding(0, 0, 8, 2);
+        mode.MinimumSize = new Size(146, 34);
+        mode.Height = 34;
+        mode.Margin = new Padding(0, 0, 8, 0);
         bar.Controls.Add(mode);
         return (bar, mode, toggle);
     }
@@ -502,11 +672,33 @@ public sealed partial class MainForm : Form
         _status.Text = Loc.Tr($"Windows: сборка {OsBuild.Current()}");
     }
 
+    private void BeginNavGroup(FlowLayoutPanel stack, string title)
+    {
+        var header = new Label
+        {
+            Text = title,
+            Font = UiTheme.Badge,
+            ForeColor = UiTheme.Muted,
+            BackColor = UiTheme.Sidebar,
+            AutoSize = false,
+            Size = new Size(224, 22),
+            TextAlign = ContentAlignment.BottomLeft,
+            Padding = new Padding(12, 6, 0, 2),
+            Margin = new Padding(0, stack.Controls.Count > 0 ? 8 : 2, 0, 2),
+            UseMnemonic = false,
+        };
+        stack.Controls.Add(header);
+        var groupButtons = new List<WcNavButton>();
+        _navGroups.Add((header, groupButtons));
+        _currentNavGroup = groupButtons;
+    }
+
     private void AddSectionButton(FlowLayoutPanel stack, string text, WcIconKind icon, Panel page, Action? onEnter)
     {
         var b = CreateNavigationItem(text, icon);
         b.Click += (_, _) => NavigateTo(page, runEnterHook: true);
         _navEntries.Add((b, page, onEnter));
+        _currentNavGroup?.Add(b);
         stack.Controls.Add(b);
     }
 
@@ -819,8 +1011,18 @@ public sealed partial class MainForm : Form
         }
         scroll.Controls.Add(cards);
         scroll.Controls.Add(BuildStorageOverview());
+        scroll.Controls.Add(BuildTelemetryKpiRow());
         scroll.ClientSizeChanged += (_, _) => FitCards();
-        scroll.VisibleChanged += (_, _) => { if (scroll.Visible) FitCards(); };
+        scroll.VisibleChanged += (_, _) =>
+        {
+            if (scroll.Visible) { FitCards(); RefreshDashboardTelemetry(); _dashTimer.Start(); }
+            else _dashTimer.Stop();
+        };
+        _dashTimer.Tick += (_, _) =>
+        {
+            if (_pageDashboard is { Visible: true }) RefreshDashboardTelemetry();
+            else _dashTimer.Stop();
+        };
         FitCards();
 
         _lblJournalWarning.Margin = new Padding(6, 4, 6, 2);
@@ -842,6 +1044,138 @@ public sealed partial class MainForm : Form
         page.Controls.Add(_lblMaintWarning);
         page.Controls.Add(headRow);
         return page;
+    }
+
+    private Control BuildTelemetryKpiRow()
+    {
+        var row = new TableLayoutPanel
+        {
+            Dock = DockStyle.Top,
+            ColumnCount = 3,
+            RowCount = 1,
+            Height = 196,
+            BackColor = UiTheme.Bg,
+            Margin = new Padding(0, 0, 0, 10),
+        };
+        for (var i = 0; i < 3; i++) row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.333f));
+        row.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+
+        (Control Card, WcRingGauge Gauge, Label Sub) MakeKpi(string title, Color color)
+        {
+            var card = new WcSurfaceCard
+            {
+                Dock = DockStyle.Fill,
+                Margin = new Padding(6, 4, 6, 4),
+                Padding = new Padding(14, 12, 14, 10),
+                BackColor = UiTheme.Panel,
+                BorderColor = UiTheme.SubtleBorder,
+            };
+            var layout = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                ColumnCount = 1,
+                RowCount = 3,
+                BackColor = UiTheme.Panel,
+            };
+            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+            var heading = new Label
+            {
+                Text = title,
+                Font = UiTheme.BodyBold,
+                ForeColor = UiTheme.Text,
+                AutoSize = true,
+                UseMnemonic = false,
+                Margin = new Padding(0, 0, 0, 2),
+            };
+            var gauge = new WcRingGauge
+            {
+                Dock = DockStyle.Fill,
+                BackColor = UiTheme.Panel,
+                FillColor = color,
+                RingStyle = WcRingStyle.Segmented360,
+            };
+            gauge.SetValue(0, "—");
+            var sub = new Label
+            {
+                Text = Loc.Tr("Ожидаем снимок…"),
+                Font = UiTheme.Mono,
+                ForeColor = UiTheme.Muted,
+                TextAlign = ContentAlignment.MiddleCenter,
+                Dock = DockStyle.Fill,
+                AutoSize = true,
+                UseMnemonic = false,
+                Margin = new Padding(0, 2, 0, 0),
+            };
+            layout.Controls.Add(heading, 0, 0);
+            layout.Controls.Add(gauge, 0, 1);
+            layout.Controls.Add(sub, 0, 2);
+            card.Controls.Add(layout);
+            return (card, gauge, sub);
+        }
+
+        var ram = MakeKpi(Loc.Tr("ОЗУ (RAM)"), UiTheme.Accent);
+        var commit = MakeKpi(Loc.Tr("Вирт. память (Commit)"), UiTheme.Accent);
+        var cpu = MakeKpi(Loc.Tr("ЦП (CPU)"), UiTheme.Success);
+        _dashRamGauge = ram.Gauge; _dashRamSub = ram.Sub;
+        _dashCommitGauge = commit.Gauge; _dashCommitSub = commit.Sub;
+        _dashCpuGauge = cpu.Gauge; _dashCpuSub = cpu.Sub;
+        row.Controls.Add(ram.Card, 0, 0);
+        row.Controls.Add(commit.Card, 1, 0);
+        row.Controls.Add(cpu.Card, 2, 0);
+        return row;
+    }
+
+    private void RefreshDashboardTelemetry()
+    {
+        if (_dashSampleTask is not null || IsDisposed || Disposing) return;
+        _ = SampleDashboardTelemetryAsync();
+    }
+
+    private async Task SampleDashboardTelemetryAsync()
+    {
+        try
+        {
+            _dashSampleTask = Task.Run(_dashSampler.Sample);
+            var s = await _dashSampleTask;
+            if (IsDisposed || Disposing) return;
+
+            var comp = Wc.Core.Status.RamDisplayModel.RamComposition(s.UsedRamBytes, s.AvailableRamBytes, s.TotalRamBytes);
+            var commitPct = Wc.Core.Status.RamDisplayModel.CommitPercent(s);
+            var ramCol = comp.UsedPct >= 90 ? UiTheme.Danger : comp.UsedPct >= 85 ? UiTheme.Warning : UiTheme.Accent;
+            if (_dashRamGauge is not null && comp.HasData)
+            {
+                _dashRamGauge.FillColor = ramCol;
+                _dashRamGauge.SetValue(comp.UsedPct, $"{comp.UsedPct:F0}%");
+                _dashRamSub!.Text = $"{Wc.Core.Platform.ByteSize.Format((long)Math.Min(s.UsedRamBytes, (ulong)long.MaxValue))} / {Wc.Core.Platform.ByteSize.Format((long)Math.Min(s.TotalRamBytes, (ulong)long.MaxValue))}";
+            }
+            if (_dashCpuGauge is not null)
+            {
+                var cpuPct = Wc.Core.Status.RamDisplayModel.ClampPercent(s.CpuPercent);
+                _dashCpuGauge.FillColor = cpuPct >= 90 ? UiTheme.Danger : cpuPct >= 75 ? UiTheme.Warning : UiTheme.Success;
+                _dashCpuGauge.SetValue(cpuPct, $"{cpuPct:F0}%");
+                _dashCpuSub!.Text = s.DiskBusyPercent is { } d ? $"{Loc.Tr("Диск")} {d:F0}%" : "";
+            }
+            if (_dashCommitGauge is not null)
+            {
+                if (commitPct is { } cp)
+                {
+                    _dashCommitGauge.FillColor = cp >= 90 ? UiTheme.Danger : cp >= 80 ? UiTheme.Warning : UiTheme.Accent;
+                    _dashCommitGauge.SetValue(cp, $"{cp:F0}%");
+                    _dashCommitSub!.Text = $"{Wc.Core.Platform.ByteSize.Format((long)Math.Min(s.CommitTotalBytes, (ulong)long.MaxValue))} / {Wc.Core.Platform.ByteSize.Format((long)Math.Min(s.CommitLimitBytes, (ulong)long.MaxValue))}";
+                }
+                else
+                {
+                    _dashCommitGauge.SetValue(0, "—");
+                    _dashCommitSub!.Text = Loc.Tr("н/д");
+                }
+            }
+        }
+        catch { /* next tick retries */ }
+        finally { _dashSampleTask = null; }
     }
 
     private static string CaptionFor(string key) => key switch
@@ -962,8 +1296,10 @@ public sealed partial class MainForm : Form
             s.RebootPending ? UiTheme.Warning : UiTheme.Success,
             s.RebootPending ? Loc.Tr("ОЖИДАЕТ") : Loc.Tr("АКТУАЛЬНО"));
 
+        // Show the bottom reboot banner only after OptiBox itself performed a reboot-requiring change
+        // in this session; the passive Windows status remains accurately displayed on the card above.
         _lblRebootWarning.Text = Loc.Tr("WINDOWS ЖДЁТ ПЕРЕЗАГРУЗКУ — изменения вступят в силу после перезапуска. Нажмите: причины в диагностике.");
-        _lblRebootWarning.Visible = s.RebootPending;
+        _lblRebootWarning.Visible = s.RebootPending && _sessionModifiedSystem;
         UpdateSidebarStatus();
     }
 
@@ -1031,7 +1367,11 @@ public sealed partial class MainForm : Form
         _privacyList.SelectedIndexChanged += (_, _) => UpdatePrivacyDetail();
         _privacyDetail.Font = UiTheme.Small;
         _privacyDetail.WordWrap = true;
-        _privacyDetail.Margin = new Padding(0, 6, 0, 0);
+        _privacyDetail.Dock = DockStyle.Fill;
+        _privacyDetail.Height = 64;
+        _privacyDetail.MinimumSize = new Size(0, 56);
+        _privacyDetail.Margin = new Padding(0, 6, 0, 4);
+        body.RowStyles[2] = new RowStyle(SizeType.Absolute, 70);
         body.Controls.Add(_privacyList, 0, 1);
         body.Controls.Add(_privacyDetail, 0, 2);
         ApplyPrivacyFilter();
@@ -1066,7 +1406,13 @@ public sealed partial class MainForm : Form
         var btnRevert = MakeAction(Loc.Tr("ОТКАТИТЬ ПОСЛЕДНЮЮ СЕССИЮ"), accent: false, icon: WcIconKind.Restore);
         btnRevert.Click += (_, _) => ConfirmThenRun(Loc.Tr("Откатить изменения последней сессии (по журналу)?"), () => RevertLastSession(Log));
 
-        var presetBox = new WcComboBox { Width = 230, AccessibleName = Loc.Tr("Шаблоны правил") };
+        var presetBox = new WcComboBox
+        {
+            Width = 230,
+            Margin = new Padding(0, 8, 8, 3),
+            Anchor = AnchorStyles.Left,
+            AccessibleName = Loc.Tr("Шаблоны правил"),
+        };
         presetBox.Items.AddRange([
             Loc.Tr("Шаблон: выбрать…"),
             Loc.Tr("Шаблон: Стандартная приватность (безопасно)"),
@@ -1126,25 +1472,30 @@ public sealed partial class MainForm : Form
             Dock = DockStyle.Fill,
             ColumnCount = extraControl is null ? 3 : 4,
             RowCount = 1,
+            Height = 42,
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             BackColor = UiTheme.Bg,
-            Margin = new Padding(0, 0, 0, 6),
+            Margin = new Padding(0, 0, 0, 8),
         };
-        bar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 380));
+        bar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 360));
         if (extraControl is not null)
             bar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         bar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         bar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        bar.RowStyles.Add(new RowStyle(SizeType.Absolute, 40));
 
-        search.Margin = new Padding(0, 2, 10, 2);
+        search.Margin = new Padding(0, 2, 12, 2);
         search.Dock = DockStyle.Fill;
+        search.Height = 36;
+        search.MaximumSize = new Size(360, 36);
         bar.Controls.Add(search, 0, 0);
 
         var nextCol = 1;
         if (extraControl is not null)
         {
-            extraControl.Margin = new Padding(0, 2, 10, 2);
+            extraControl.Anchor = AnchorStyles.Left;
+            extraControl.Margin = new Padding(0, 0, 12, 0);
             bar.Controls.Add(extraControl, nextCol++, 0);
         }
 
@@ -1155,6 +1506,7 @@ public sealed partial class MainForm : Form
 
         var btnClear = MakeAction(clearText, accent: false);
         btnClear.MinimumSize = new Size(124, 34);
+        btnClear.Anchor = AnchorStyles.Right;
         btnClear.Margin = new Padding(0, 2, 0, 2);
         btnClear.Click += (_, _) => onClear();
         bar.Controls.Add(btnClear, nextCol, 0);
@@ -3017,13 +3369,22 @@ public sealed partial class MainForm : Form
         }
     }
 
-    private BrokerResult RunBroker(params BrokerJobRunner.JobRequest[] jobs) =>
-        BrokerJobRunner.RunJobs(_agentPath, jobs,
+    private BrokerResult RunBroker(params BrokerJobRunner.JobRequest[] jobs)
+    {
+        var result = BrokerJobRunner.RunJobs(_agentPath, jobs,
             sessionStarted: dir =>
             {
                 _operationSessionDir = dir;
                 if (_operationCancelRequested) ProgressFile.RequestCancel(dir);
             });
+        if (result.Ok && jobs.Any(j =>
+            !WcCapabilityPolicy.Categories.TryGetValue(j.Capability, out var cat)
+            || cat is not (WcCapabilityCategory.ReadOnly or WcCapabilityCategory.Protective)))
+        {
+            _sessionModifiedSystem = true;
+        }
+        return result;
+    }
 
     private void RunWithUi(Action action)
     {
