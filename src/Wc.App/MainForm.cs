@@ -2667,7 +2667,9 @@ public sealed partial class MainForm : Form
         var btnRepair = MakeAction(Loc.Tr("ПОЧИНИТЬ ЖУРНАЛ (UAC)"), accent: false, icon: WcIconKind.Warning);
         btnRepair.Click += (_, _) => RepairJournalConfirmed();
 
-        AddToTlp(tlp, MakeButtonRow(btnRefresh, btnCopy, btnOpen, btnProbe, btnIntegrity, btnRepair), 2);
+        var btnReliability7 = MakeAction(Loc.Tr("Анализ сбоев за 7 дней"), accent: false, icon: WcIconKind.Diagnostics);
+        btnReliability7.Click += (_, _) => { using var d = new ReliabilitySummaryDialog(); d.ShowDialog(this); };
+        AddToTlp(tlp, MakeButtonRow(btnRefresh, btnCopy, btnOpen, btnProbe, btnIntegrity, btnRepair, btnReliability7), 2);
         AddToTlp(tlp, _logDiag, 3);
         return page;
     }

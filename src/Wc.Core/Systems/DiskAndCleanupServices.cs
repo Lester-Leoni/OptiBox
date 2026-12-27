@@ -8,6 +8,9 @@ namespace Wc.Core.Systems;
 
 public sealed record FolderUsage(string Path, string Name, long Bytes, int Files);
 
+public sealed record DiskMapNode(string Path, string Name, long Bytes, int Files,
+    bool Truncated, IReadOnlyList<DiskMapNode> Children, bool IsSyntheticAggregate = false);
+
 public sealed record DiskCleanupTarget(string Id, string Title, string Path, long Bytes, int Files, string Hint);
 
 public sealed record DiskUsageSnapshot(string Root, long TotalBytes, long FreeBytes,
@@ -70,10 +73,14 @@ public static class DiskUsageService
         targets.Add(new DiskCleanupTarget(id, title, path, bytes, files, hint));
     }
 
-    public static (long Bytes, int Files) Measure(string directory, CancellationToken ct = default)
+    public static (long Bytes, int Files) Measure(string directory, CancellationToken ct = default) =>
+        MeasureTracked(directory, ct, out _);
+
+    private static (long Bytes, int Files) MeasureTracked(string directory, CancellationToken ct, out bool truncated)
     {
         long bytes = 0;
         var files = 0;
+        truncated = false;
         var pending = new Stack<string>();
         pending.Push(directory);
         var options = new EnumerationOptions
@@ -97,13 +104,93 @@ public static class DiskUsageService
                     if (entry is FileInfo file)
                     {
                         bytes += file.Length;
-                        if (++files >= MaxEntriesPerFolder) return (bytes, files);
+                        if (++files >= MaxEntriesPerFolder) { truncated = true; return (bytes, files); }
                     }
                 }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* skip unreadable subtree */ }
         }
         return (bytes, files);
+    }
+
+    /// <summary>Plan v3 S9: level-1 + level-2 hierarchy under root for the treemap. Small folders
+    /// omitted beyond top-K are grouped into a synthetic "Остальные папки" node (IsSyntheticAggregate
+    /// = true, empty Path — never opens Explorer and never offers cleanup).</summary>
+    public static IReadOnlyList<DiskMapNode> ReadTree(string root, int topLevel1 = 20,
+        int topChildrenPerFolder = 12, CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested(); // deterministic pre-cancellation before any IO
+        var full = Path.GetFullPath(root);
+        if (!Directory.Exists(full) || SafeFileOps.IsReparsePoint(full)) return [];
+
+        var level1 = EnumerateChildDirs(full, ct).ToList();
+        var nodes = new List<DiskMapNode>();
+        var deferred = new List<(string Path, string Name, long Bytes, int Files, bool Trunc)>();
+        foreach (var (path, name) in level1)
+        {
+            ct.ThrowIfCancellationRequested();
+            var (bytes, files) = MeasureTracked(path, ct, out var trunc);
+            deferred.Add((path, name, bytes, files, trunc));
+        }
+
+        var ordered = deferred.OrderByDescending(x => x.Bytes).ThenBy(x => x.Name, StringComparer.OrdinalIgnoreCase).ToList();
+        foreach (var item in ordered.Take(Math.Max(1, topLevel1)))
+        {
+            ct.ThrowIfCancellationRequested();
+            var children = ChildrenFor(item.Path, topChildrenPerFolder, ct);
+            nodes.Add(new DiskMapNode(item.Path, item.Name, item.Bytes, item.Files, item.Trunc, children));
+        }
+
+        var omitted = ordered.Skip(Math.Max(1, topLevel1)).ToArray();
+        if (omitted.Length > 0)
+        {
+            nodes.Add(new DiskMapNode("", Loc.Tr($"Остальные папки ({omitted.Length})"),
+                omitted.Sum(x => x.Bytes), omitted.Sum(x => x.Files), omitted.Any(x => x.Trunc), [], IsSyntheticAggregate: true));
+        }
+        return nodes;
+    }
+
+    private static IReadOnlyList<DiskMapNode> ChildrenFor(string parentPath, int topChildrenPerFolder, CancellationToken ct)
+    {
+        var kids = new List<(string Path, string Name, long Bytes, int Files, bool Trunc)>();
+        foreach (var (path, name) in EnumerateChildDirs(parentPath, ct))
+        {
+            ct.ThrowIfCancellationRequested();
+            var (bytes, files) = MeasureTracked(path, ct, out var tr);
+            kids.Add((path, name, bytes, files, tr));
+        }
+        var ordered = kids.OrderByDescending(k => k.Bytes).ThenBy(k => k.Name, StringComparer.OrdinalIgnoreCase).ToList();
+        var result = new List<DiskMapNode>();
+        foreach (var k in ordered.Take(Math.Max(1, topChildrenPerFolder)))
+            result.Add(new DiskMapNode(k.Path, k.Name, k.Bytes, k.Files, k.Trunc, []));
+        var rest = ordered.Skip(Math.Max(1, topChildrenPerFolder)).ToArray();
+        if (rest.Length > 0)
+            result.Add(new DiskMapNode("", Loc.Tr($"Остальные папки ({rest.Length})"),
+                rest.Sum(x => x.Bytes), rest.Sum(x => x.Files), rest.Any(x => x.Trunc), [], IsSyntheticAggregate: true));
+        return result;
+    }
+
+    private static IEnumerable<(string Path, string Name)> EnumerateChildDirs(string root, CancellationToken ct)
+    {
+        var options = new EnumerationOptions
+        {
+            RecurseSubdirectories = false,
+            IgnoreInaccessible = true,
+            AttributesToSkip = FileAttributes.ReparsePoint | SafeFileOps.RemoteContentAttributes,
+            ReturnSpecialDirectories = false,
+        };
+        var list = new List<(string Path, string Name)>();
+        try
+        {
+            foreach (var entry in new DirectoryInfo(root).EnumerateDirectories("*", options))
+            {
+                ct.ThrowIfCancellationRequested();
+                if ((entry.Attributes & (FileAttributes.ReparsePoint | SafeFileOps.RemoteContentAttributes)) != 0) continue;
+                list.Add((entry.FullName, entry.Name));
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        return list;
     }
 }
 

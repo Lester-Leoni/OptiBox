@@ -431,7 +431,9 @@ public sealed partial class MainForm
             SysLog(result is { ExitCode: 0 } ? Loc.Tr("Кэш Microsoft Store сброшен.") : Loc.Tr("Сброс кэша Microsoft Store не подтверждён."));
         });
         body.Controls.Add(MakeButtonRow(btnCleanMgr, btnThumb, btnStore, btnLeftovers));
-        body.Controls.Add(MakeButtonRow(btnLeftoverClean));
+        var btnDiskMap = SysButton(Loc.Tr("Карта папок (диаграмма)…"), false, WcIconKind.Disk);
+        btnDiskMap.Click += (_, _) => { using var map = new DiskMapDialog(_settings.Exclusions); map.ShowDialog(this); };
+        body.Controls.Add(MakeButtonRow(btnLeftoverClean, btnDiskMap));
         return card;
     }
 
